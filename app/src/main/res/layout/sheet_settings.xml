@@ -1,0 +1,434 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/sheet_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_bottom_sheet"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="18dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="22dp">
+
+        <!-- Drag Handle -->
+        <View
+            android:layout_width="40dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="12dp"
+            android:background="@color/vimo_border" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_sheet_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Settings"
+                android:textColor="@color/vimo_text"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_sheet_done"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:text="Done"
+                android:textColor="@color/vimo_accent"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- SECTION: APPEARANCE -->
+        <TextView
+            android:id="@+id/tv_sec_appearance"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="APPEARANCE"
+            android:textColor="@color/vimo_accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <!-- Font Size Control -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_font_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Font Size"
+                android:textColor="@color/vimo_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btn_font_dec"
+                android:layout_width="34dp"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:text="−"
+                android:textColor="@color/vimo_text"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/tv_font_value"
+                android:layout_width="54dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="14 sp"
+                android:textColor="@color/vimo_text"
+                android:textSize="13sp"
+                android:typeface="monospace" />
+
+            <TextView
+                android:id="@+id/btn_font_inc"
+                android:layout_width="34dp"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:text="+"
+                android:textColor="@color/vimo_text"
+                android:textSize="18sp" />
+        </LinearLayout>
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/slider_font_size"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:stepSize="1.0"
+            android:value="14.0"
+            android:valueFrom="10.0"
+            android:valueTo="28.0" />
+
+        <!-- Theme Selector -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_theme_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Theme"
+                android:textColor="@color/vimo_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btn_theme_dark"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Dark"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btn_theme_light"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Light"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- SECTION: EDITOR & VIM -->
+        <TextView
+            android:id="@+id/tv_sec_editor"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="EDITOR &amp; VIM"
+            android:textColor="@color/vimo_accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/sw_relative_numbers"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Hybrid Relative Line Numbers"
+            android:textColor="@color/vimo_text"
+            android:textSize="14sp" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/sw_word_wrap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Word Wrap"
+            android:textColor="@color/vimo_text"
+            android:textSize="14sp" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/sw_expand_tab"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Insert Spaces for Tab (expandtab)"
+            android:textColor="@color/vimo_text"
+            android:textSize="14sp" />
+
+        <!-- Tab Width -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_tab_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Tab Width"
+                android:textColor="@color/vimo_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btn_tab_2"
+                android:layout_width="40dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:text="2"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btn_tab_4"
+                android:layout_width="40dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:text="4"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btn_tab_8"
+                android:layout_width="40dp"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:text="8"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- jk Escape Timeout -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_jk_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="jk → Esc Timeout"
+                android:textColor="@color/vimo_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tv_jk_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="250 ms"
+                android:textColor="@color/vimo_text_muted"
+                android:textSize="13sp"
+                android:typeface="monospace" />
+        </LinearLayout>
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/slider_jk_timeout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:stepSize="50.0"
+            android:value="250.0"
+            android:valueFrom="0.0"
+            android:valueTo="500.0" />
+
+        <!-- SECTION: CLOUD SYNC FILTERS -->
+        <TextView
+            android:id="@+id/tv_sec_sync"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="CLOUD SYNC FILTERS"
+            android:textColor="@color/vimo_accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/sw_skip_binary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Skip Binary Assets (images, PDFs, archives, media)"
+            android:textColor="@color/vimo_text"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_max_size_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Max File Size"
+                android:textColor="@color/vimo_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btn_size_1"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:paddingHorizontal="9dp"
+                android:text="1M"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btn_size_5"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:paddingHorizontal="9dp"
+                android:text="5M"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btn_size_10"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:paddingHorizontal="9dp"
+                android:text="10M"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btn_size_all"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:paddingHorizontal="9dp"
+                android:text="All"
+                android:textColor="@color/selector_pill_text"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- SECTION: WORKSPACES & STORAGE -->
+        <TextView
+            android:id="@+id/tv_sec_storage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="WORKSPACES &amp; STORAGE"
+            android:textColor="@color/vimo_accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btn_sheet_add_local"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:text="+ Local Folder"
+                android:textColor="@color/vimo_text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/btn_sheet_sync"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_extra_key"
+                android:gravity="center"
+                android:text="Dropbox Sync"
+                android:textColor="@color/vimo_accent"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_sheet_manage_workspaces"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_extra_key"
+            android:gravity="center"
+            android:text="Manage / Clean Up Workspaces..."
+            android:textColor="@color/vimo_red"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/btn_sheet_storage_perm"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_extra_key"
+            android:gravity="center"
+            android:text="/sdcard All Files Access"
+            android:textColor="@color/vimo_yellow"
+            android:textSize="13sp" />
+
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

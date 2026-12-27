@@ -1,0 +1,899 @@
+package com.vimo.editor
+
+import android.content.Intent
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.core.view.GravityCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.vimo.editor.databinding.ActivityMainBinding
+import com.vimo.editor.editor.TextMateSetup
+import com.vimo.editor.sync.DropboxSyncProvider
+import com.vimo.editor.sync.SyncFilter
+import com.vimo.editor.sync.SyncStateDb
+import com.vimo.editor.sync.WorkspaceSyncEngine
+import com.vimo.editor.ui.SettingsBottomSheet
+import com.vimo.editor.ui.SyncSettingsDialog
+import com.vimo.editor.workspace.FileTreeAdapter
+import com.vimo.editor.workspace.FileTreeNode
+import com.vimo.editor.workspace.GrepSearchDialog
+import com.vimo.editor.workspace.OpenBuffer
+import com.vimo.editor.workspace.OpenTabsAdapter
+import com.vimo.editor.workspace.QuickOpenDialog
+import com.vimo.editor.workspace.SafeWorkspaceCleaner
+import com.vimo.editor.workspace.Workspace
+import com.vimo.editor.workspace.WorkspaceStore
+import com.vimo.vimcore.ExCommandAction
+import com.vimo.vimcore.SpecialKey
+import com.vimo.vimcore.VimKey
+import com.vimo.vimcore.VimMode
+import com.vimo.vimcore.VimPos
+import com.vimo.vimcore.VimUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private var reopenSettingsAfterRecreate: Boolean = false
+    }
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var prefs: AppPrefs
+    private lateinit var workspaceStore: WorkspaceStore
+    private lateinit var syncDb: SyncStateDb
+    private lateinit var dropboxProvider: DropboxSyncProvider
+    private lateinit var syncEngine: WorkspaceSyncEngine
+
+    private lateinit var fileTreeAdapter: FileTreeAdapter
+    private lateinit var openTabsAdapter: OpenTabsAdapter
+
+    private var workspaces: MutableList<Workspace> = mutableListOf()
+    private lateinit var activeWorkspace: Workspace
+    private val expandedDirs = mutableSetOf<String>()
+
+    private val openBuffers = mutableListOf<OpenBuffer>()
+    private var activeBuffer: OpenBuffer? = null
+
+    private var syncJob: Job? = null
+    private var lastSyncSummary: String = ""
+    private var syncProgressText: String = ""
+    private var isSyncing: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = AppPrefs(this)
+        val desiredNightMode = if (prefs.isDarkTheme) {
+            AppCompatDelegate.MODE_NIGHT_YES
+        } else {
+            AppCompatDelegate.MODE_NIGHT_NO
+        }
+        if (AppCompatDelegate.getDefaultNightMode() != desiredNightMode) {
+            AppCompatDelegate.setDefaultNightMode(desiredNightMode)
+        }
+
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        workspaceStore = WorkspaceStore(this)
+        syncDb = SyncStateDb(this)
+        dropboxProvider = DropboxSyncProvider(prefs)
+        syncEngine = WorkspaceSyncEngine(syncDb, mapOf(DropboxSyncProvider.PROVIDER_ID to dropboxProvider))
+
+        TextMateSetup.ensureInitialized(this)
+
+        setupEditor()
+        setupTopBar()
+        setupDrawerAndTree()
+        setupTabs()
+        setupExtraKeysBar()
+        applyVisualSettings()
+
+        loadInitialWorkspace()
+        handleOAuthIntent(intent)
+
+        if (reopenSettingsAfterRecreate) {
+            reopenSettingsAfterRecreate = false
+            binding.root.post { showSettingsSheet() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateStoragePermissionBanner()
+        if (::activeWorkspace.isInitialized && activeWorkspace.isCloudSynced && dropboxProvider.isAuthenticated()) {
+            triggerSync(debounced = false)
+        }
+    }
+
+    // ==================== EDITOR SETUP ====================
+
+    private fun setupEditor() {
+        val editor = binding.editor
+        val gutter = binding.gutterView
+        editor.linkedGutter = gutter
+        gutter.attachEditor(editor)
+
+        val font = runCatching {
+            Typeface.createFromAsset(assets, "fonts/JetBrainsMono-Regular.ttf")
+        }.getOrDefault(Typeface.MONOSPACE)
+        editor.typefaceText = font
+        gutter.setEditorTypeface(font)
+
+        gutter.onLineTapped = { lineIdx ->
+            editor.vimJumpToLine(lineIdx)
+        }
+
+        editor.onVimStateChanged = { st ->
+            renderVimStatusBar(st)
+            activeBuffer?.cursor = st.cursor
+        }
+
+        editor.onBufferModified = {
+            activeBuffer?.let { buf ->
+                if (!buf.dirty) {
+                    buf.dirty = true
+                    refreshTabs()
+                }
+            }
+        }
+
+        editor.onCtrlStickyConsumed = {
+            binding.keyCtrl.isSelected = false
+        }
+
+        editor.onExAction = { action ->
+            when (action) {
+                is ExCommandAction.Save -> saveActiveBuffer()
+                is ExCommandAction.Quit -> closeActiveBuffer(force = action.force)
+                is ExCommandAction.SaveAndQuit -> {
+                    saveActiveBuffer()
+                    closeActiveBuffer(force = true)
+                }
+                is ExCommandAction.EditFile -> openRelativeOrAbsolutePath(action.path)
+                is ExCommandAction.SetOption -> {
+                    when (action.name) {
+                        "relativenumber" -> {
+                            prefs.relativeLineNumbers = action.boolValue
+                            binding.gutterView.setRelativeMode(action.boolValue)
+                        }
+                        "wrap" -> {
+                            prefs.wordWrap = action.boolValue
+                        }
+                    }
+                }
+                else -> {}
+            }
+        }
+    }
+
+    private fun applyVisualSettings() {
+        val dark = prefs.isDarkTheme
+        val editor = binding.editor
+        TextMateSetup.applyTheme(editor, dark)
+        editor.applyOverlayPalette(dark)
+        editor.setTextSize(prefs.fontSizeSp)
+        editor.setWordwrap(prefs.wordWrap)
+        editor.vimEngine.tabStop = prefs.tabWidth
+        editor.vimEngine.expandTab = prefs.expandTab
+        editor.vimEngine.jkTimeoutMs = prefs.jkTimeoutMs
+        editor.vimEngine.setRelativeNumbers(prefs.relativeLineNumbers)
+        editor.vimEngine.setWordWrap(prefs.wordWrap)
+
+        binding.gutterView.applyPalette(dark)
+        binding.gutterView.setRelativeMode(prefs.relativeLineNumbers)
+        binding.gutterView.syncMetrics()
+
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
+    // ==================== TOP BAR & MENUS ====================
+
+    private fun setupTopBar() {
+        binding.btnDrawer.setOnClickListener {
+            binding.drawerLayout.openDrawer(GravityCompat.START)
+        }
+        binding.btnQuickOpen.setOnClickListener {
+            val files = workspaceStore.listAllFiles(activeWorkspace.rootDir)
+            QuickOpenDialog.show(this, files) { file -> openFile(file) }
+        }
+        binding.btnGrep.setOnClickListener {
+            GrepSearchDialog.show(this, lifecycleScope, workspaceStore, activeWorkspace.rootDir) { match ->
+                openFile(match.file, VimPos((match.lineNumber - 1).coerceAtLeast(0), 0))
+            }
+        }
+        binding.btnSave.setOnClickListener {
+            saveActiveBuffer()
+        }
+        binding.btnSync.setOnClickListener {
+            SyncSettingsDialog.show(
+                context = this,
+                scope = lifecycleScope,
+                prefs = prefs,
+                dropbox = dropboxProvider,
+                workspaceStore = workspaceStore,
+                activeWorkspace = activeWorkspace,
+                lastStatus = lastSyncSummary,
+                onWorkspaceLinked = { ws ->
+                    workspaces = workspaceStore.loadWorkspaces()
+                    switchWorkspace(ws)
+                    triggerSync(debounced = false)
+                },
+                onManualSyncRequested = { triggerSync(debounced = false) }
+            )
+        }
+        binding.btnMenu.setOnClickListener {
+            showSettingsSheet()
+        }
+    }
+
+    private fun showSettingsSheet() {
+        SettingsBottomSheet.show(
+            context = this,
+            prefs = prefs,
+            hasAllFilesAccess = workspaceStore.hasAllFilesAccess(),
+            onSettingsChanged = { applyVisualSettings() },
+            onThemeChanged = { isDark ->
+                prefs.isDarkTheme = isDark
+                reopenSettingsAfterRecreate = true
+                AppCompatDelegate.setDefaultNightMode(
+                    if (isDark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+                )
+            },
+            onAddLocalWorkspace = { promptAddLocalWorkspace() },
+            onOpenCloudSync = { binding.btnSync.performClick() },
+            onManageWorkspaces = { showManageWorkspacesDialog() },
+            onOpenStoragePermission = { openAllFilesAccessSettings() }
+        )
+    }
+
+    // ==================== DRAWER, WORKSPACES & FILE TREE ====================
+
+    private fun setupDrawerAndTree() {
+        fileTreeAdapter = FileTreeAdapter(
+            onClick = { node ->
+                if (node.isDirectory) {
+                    val path = node.file.absolutePath
+                    if (!expandedDirs.add(path)) expandedDirs.remove(path)
+                    refreshFileTree()
+                } else {
+                    openFile(node.file)
+                    binding.drawerLayout.closeDrawer(GravityCompat.START)
+                }
+            },
+            onLongClick = { node -> showFileNodeContextMenu(node) }
+        )
+        binding.rvFileTree.layoutManager = LinearLayoutManager(this)
+        binding.rvFileTree.adapter = fileTreeAdapter
+
+        binding.btnSwitchWorkspace.setOnClickListener { showWorkspaceSwitcher() }
+        binding.btnNewFile.setOnClickListener { promptCreateEntry(activeWorkspace.rootDir, isFolder = false) }
+        binding.btnNewFolder.setOnClickListener { promptCreateEntry(activeWorkspace.rootDir, isFolder = true) }
+        binding.btnDrawerRefresh.setOnClickListener {
+            refreshFileTree()
+            if (activeWorkspace.isCloudSynced) triggerSync(debounced = false)
+        }
+        binding.btnGrantStorage.setOnClickListener { openAllFilesAccessSettings() }
+    }
+
+    private fun setupTabs() {
+        openTabsAdapter = OpenTabsAdapter(
+            onSelect = { buf -> activateBuffer(buf) },
+            onClose = { buf -> closeBuffer(buf, force = false) }
+        )
+        binding.rvOpenTabs.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        binding.rvOpenTabs.adapter = openTabsAdapter
+    }
+
+    private fun loadInitialWorkspace() {
+        workspaces = workspaceStore.loadWorkspaces()
+        val savedId = prefs.activeWorkspaceId
+        val target = workspaces.firstOrNull { it.id == savedId } ?: workspaces.first()
+        switchWorkspace(target)
+    }
+
+    private fun switchWorkspace(ws: Workspace) {
+        activeWorkspace = ws
+        prefs.activeWorkspaceId = ws.id
+        ws.rootDir.mkdirs()
+
+        val cloudTag = if (ws.isCloudSynced) " ☁" else ""
+        binding.tvWorkspaceTitle.text = "${ws.name}$cloudTag"
+        binding.tvDrawerWorkspace.text = "${ws.name}$cloudTag"
+        binding.tvDrawerPath.text = ws.localPath
+
+        expandedDirs.clear()
+        refreshFileTree()
+        updateStoragePermissionBanner()
+
+        val lastFile = prefs.lastOpenedFilePath?.let { File(it) }
+            ?.takeIf { it.exists() && it.isFile && it.absolutePath.startsWith(ws.rootDir.absolutePath) }
+        val firstFile = lastFile ?: workspaceStore.listAllFiles(ws.rootDir, maxFiles = 1).firstOrNull()?.first
+        if (firstFile != null) {
+            openFile(firstFile)
+        } else {
+            val starter = File(ws.rootDir, "notes.md").apply { if (!exists()) writeText("# ${ws.name}\n\n") }
+            refreshFileTree()
+            openFile(starter)
+        }
+    }
+
+    private fun refreshFileTree() {
+        val nodes = workspaceStore.buildVisibleTree(activeWorkspace.rootDir, expandedDirs)
+        fileTreeAdapter.submit(nodes, activeBuffer?.path)
+    }
+
+    private fun refreshTabs() {
+        openTabsAdapter.submit(openBuffers.toList(), activeBuffer?.path)
+    }
+
+    private fun showWorkspaceSwitcher() {
+        workspaces = workspaceStore.loadWorkspaces()
+        val labels = workspaces.map { ws ->
+            val badge = if (ws.isCloudSynced) " [Dropbox]" else " [Local]"
+            "${ws.name}$badge\n${ws.localPath}"
+        } + listOf(
+            "+ Add Local Folder Workspace...",
+            "+ Link Dropbox Folder...",
+            "Manage / Delete Workspaces..."
+        )
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Workspaces")
+            .setItems(labels.toTypedArray()) { _, which ->
+                when {
+                    which < workspaces.size -> switchWorkspace(workspaces[which])
+                    which == workspaces.size -> promptAddLocalWorkspace()
+                    which == workspaces.size + 1 -> binding.btnSync.performClick()
+                    else -> showManageWorkspacesDialog()
+                }
+            }
+            .show()
+    }
+
+    private fun showManageWorkspacesDialog() {
+        workspaces = workspaceStore.loadWorkspaces()
+        val labels = workspaces.map { ws ->
+            val badge = if (ws.isCloudSynced) " [Dropbox: ${ws.remotePath.orEmpty().ifEmpty { "/" }}]" else " [Local]"
+            "${ws.name}$badge\n${ws.localPath}"
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Select Workspace to Remove / Clean Up")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val target = workspaces.getOrNull(which) ?: return@setItems
+                showWorkspaceRemovalOptions(target)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showWorkspaceRemovalOptions(target: Workspace) {
+        val nested = SafeWorkspaceCleaner.findNestedWorkspaces(target, workspaces)
+        val sharedSameDir = nested.any {
+            runCatching { it.rootDir.canonicalPath }.getOrDefault(it.localPath) ==
+                runCatching { target.rootDir.canonicalPath }.getOrDefault(target.localPath)
+        }
+
+        val info = buildString {
+            append("Workspace: ${target.name}\n")
+            append("Local folder: ${target.localPath}\n")
+            if (target.isCloudSynced) {
+                append("Remote: Dropbox ${target.remotePath.orEmpty().ifEmpty { "/" }}\n")
+            }
+            append("\nNothing on Dropbox will be deleted.")
+            if (nested.isNotEmpty()) {
+                append("\n\nNested workspace(s) detected inside this folder (will be preserved untouched):\n")
+                nested.forEach { append("• ${it.name} (${it.localPath})\n") }
+            }
+        }
+
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("Remove \"${target.name}\"?")
+            .setMessage(info)
+            .setPositiveButton("Unlink Only (Keep Local Files)") { _, _ ->
+                performWorkspaceRemoval(target, deleteLocalFiles = false)
+            }
+            .setNegativeButton("Cancel", null)
+
+        if (!sharedSameDir) {
+            builder.setNeutralButton("Remove & Delete Local Files") { _, _ ->
+                confirmLocalWorkspaceCleanup(target, nested)
+            }
+        }
+        builder.show()
+    }
+
+    private fun confirmLocalWorkspaceCleanup(target: Workspace, nested: List<Workspace>) {
+        val msg = buildString {
+            append("Delete local files under:\n${target.localPath}\n\n")
+            append("• Files on Dropbox are NOT touched.\n")
+            if (nested.isNotEmpty()) {
+                append("• Preserved nested workspace(s):\n")
+                nested.forEach { append("  - ${it.name}\n") }
+            }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Confirm Local Cleanup")
+            .setMessage(msg)
+            .setPositiveButton("Delete Local Files") { _, _ ->
+                performWorkspaceRemoval(target, deleteLocalFiles = true)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun performWorkspaceRemoval(target: Workspace, deleteLocalFiles: Boolean) {
+        // Cancel any in-flight sync for this workspace first so deletions never propagate remotely
+        if (activeWorkspace.id == target.id) {
+            syncJob?.cancel()
+            isSyncing = false
+            syncProgressText = ""
+        }
+        val otherRoots = workspaces.filter { it.id != target.id }.map { it.rootDir }
+        syncDb.clearWorkspace(target.id)
+        workspaces = workspaceStore.removeWorkspace(target.id)
+
+        if (!deleteLocalFiles) {
+            if (activeWorkspace.id == target.id) {
+                openBuffers.clear()
+                activeBuffer = null
+                switchWorkspace(workspaces.first())
+            }
+            Toast.makeText(this, "Removed workspace \"${target.name}\" (local files kept)", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SafeWorkspaceCleaner.deleteWorkspaceFilesPreservingNested(target.rootDir, otherRoots)
+            }
+            // Close open buffers whose backing file was deleted
+            openBuffers.removeAll { !it.file.exists() }
+            if (activeBuffer != null && !activeBuffer!!.file.exists()) {
+                activeBuffer = null
+            }
+            if (activeWorkspace.id == target.id) {
+                switchWorkspace(workspaces.first())
+            } else {
+                refreshFileTree()
+                refreshTabs()
+            }
+            val msg = buildString {
+                append("Cleaned ${result.deletedFiles} files, ${result.deletedDirs} folders")
+                if (result.preservedNestedPaths.isNotEmpty()) {
+                    append(" (preserved ${result.preservedNestedPaths.size} nested workspace)")
+                }
+            }
+            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun promptAddLocalWorkspace() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = (16 * resources.displayMetrics.density).toInt()
+            setPadding(p, p, p, 0)
+        }
+        val etName = EditText(this).apply { hint = "Workspace Name (e.g. MyProject)" }
+        val etPath = EditText(this).apply {
+            hint = "Folder path"
+            setText(File(Environment.getExternalStorageDirectory(), "Documents/").absolutePath)
+        }
+        container.addView(etName)
+        container.addView(etPath)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Add Local Folder Workspace")
+            .setView(container)
+            .setPositiveButton("Add") { _, _ ->
+                val path = etPath.text.toString().trim()
+                if (path.isNotBlank()) {
+                    val ws = workspaceStore.createLocalWorkspace(etName.text.toString().trim(), path)
+                    workspaces = workspaceStore.loadWorkspaces()
+                    switchWorkspace(ws)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showFileNodeContextMenu(node: FileTreeNode) {
+        val actions = mutableListOf("Rename", "Delete")
+        if (node.isDirectory) {
+            actions.add(0, "New File Here")
+            actions.add(1, "New Folder Here")
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(node.file.name)
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "New File Here" -> promptCreateEntry(node.file, isFolder = false)
+                    "New Folder Here" -> promptCreateEntry(node.file, isFolder = true)
+                    "Rename" -> promptRename(node.file)
+                    "Delete" -> confirmDelete(node.file)
+                }
+            }
+            .show()
+    }
+
+    private fun promptCreateEntry(parentDir: File, isFolder: Boolean) {
+        val input = EditText(this).apply {
+            hint = if (isFolder) "folder-name" else "filename.md"
+            isSingleLine = true
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (isFolder) "New Folder" else "New File")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                val target = File(parentDir, name)
+                if (isFolder) {
+                    target.mkdirs()
+                    expandedDirs.add(parentDir.absolutePath)
+                    refreshFileTree()
+                } else {
+                    target.parentFile?.mkdirs()
+                    if (!target.exists()) target.writeText("")
+                    expandedDirs.add(parentDir.absolutePath)
+                    refreshFileTree()
+                    openFile(target)
+                    binding.drawerLayout.closeDrawer(GravityCompat.START)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptRename(file: File) {
+        val input = EditText(this).apply {
+            setText(file.name)
+            isSingleLine = true
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Rename")
+            .setView(input)
+            .setPositiveButton("Rename") { _, _ ->
+                val newName = input.text.toString().trim()
+                if (newName.isNotEmpty() && newName != file.name) {
+                    val dest = File(file.parentFile, newName)
+                    if (file.renameTo(dest)) {
+                        openBuffers.removeAll { it.path == file.absolutePath }
+                        refreshFileTree()
+                        if (dest.isFile) openFile(dest)
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmDelete(file: File) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Delete ${file.name}?")
+            .setMessage("This deletes the file from disk (and will propagate on next cloud sync).")
+            .setPositiveButton("Delete") { _, _ ->
+                openBuffers.removeAll { it.path == file.absolutePath }
+                file.deleteRecursively()
+                if (activeBuffer?.path == file.absolutePath) {
+                    activeBuffer = openBuffers.firstOrNull()
+                    activeBuffer?.let { activateBuffer(it) }
+                }
+                refreshFileTree()
+                refreshTabs()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ==================== BUFFER / FILE MANAGEMENT ====================
+
+    private fun openRelativeOrAbsolutePath(rawPath: String) {
+        val target = if (rawPath.startsWith("/")) File(rawPath) else File(activeWorkspace.rootDir, rawPath)
+        if (!target.exists()) {
+            target.parentFile?.mkdirs()
+            target.writeText("")
+            refreshFileTree()
+        }
+        openFile(target)
+    }
+
+    private fun openFile(file: File, initialCursor: VimPos? = null) {
+        if (!file.isFile) return
+        // Snapshot current editor content into previous active buffer
+        snapshotActiveBuffer()
+
+        val existing = openBuffers.firstOrNull { it.path == file.absolutePath }
+        val buffer = if (existing != null) {
+            if (initialCursor != null) existing.cursor = initialCursor
+            existing
+        } else {
+            val content = runCatching { file.readText() }.getOrElse {
+                Toast.makeText(this, "Could not read ${file.name}: ${it.message}", Toast.LENGTH_SHORT).show()
+                return
+            }
+            OpenBuffer(file = file, content = content, dirty = false, cursor = initialCursor ?: VimPos(0, 0)).also {
+                openBuffers.add(it)
+            }
+        }
+        activateBuffer(buffer)
+    }
+
+    private fun activateBuffer(buffer: OpenBuffer) {
+        if (activeBuffer != null && activeBuffer !== buffer) {
+            snapshotActiveBuffer()
+        }
+        activeBuffer = buffer
+        prefs.lastOpenedFilePath = buffer.path
+
+        binding.editor.setEditorLanguage(TextMateSetup.languageForFileName(buffer.name))
+        binding.editor.loadDocumentText(buffer.content, buffer.cursor)
+        refreshTabs()
+        refreshFileTree()
+    }
+
+    private fun snapshotActiveBuffer() {
+        val current = activeBuffer ?: return
+        current.content = binding.editor.text.toString()
+        current.cursor = binding.editor.vimState.cursor
+    }
+
+    private fun saveActiveBuffer() {
+        val current = activeBuffer ?: return
+        snapshotActiveBuffer()
+        runCatching {
+            current.file.parentFile?.mkdirs()
+            current.file.writeText(current.content)
+            current.dirty = false
+            refreshTabs()
+            binding.tvVimStatus.text = "\"${current.name}\" written"
+            if (activeWorkspace.isCloudSynced && dropboxProvider.isAuthenticated()) {
+                triggerSync(debounced = true)
+            }
+        }.onFailure { err ->
+            Toast.makeText(this, "Save failed: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun closeActiveBuffer(force: Boolean) {
+        val current = activeBuffer ?: return
+        closeBuffer(current, force)
+    }
+
+    private fun closeBuffer(buf: OpenBuffer, force: Boolean) {
+        if (buf.dirty && !force) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Unsaved Changes")
+                .setMessage("Save ${buf.name} before closing?")
+                .setPositiveButton("Save") { _, _ ->
+                    if (activeBuffer === buf) saveActiveBuffer()
+                    closeBuffer(buf, force = true)
+                }
+                .setNegativeButton("Discard") { _, _ -> closeBuffer(buf, force = true) }
+                .setNeutralButton("Cancel", null)
+                .show()
+            return
+        }
+        val idx = openBuffers.indexOf(buf)
+        if (idx >= 0) openBuffers.removeAt(idx)
+        if (activeBuffer === buf) {
+            val next = openBuffers.getOrNull(idx.coerceAtMost(openBuffers.lastIndex))
+            activeBuffer = null
+            if (next != null) {
+                activateBuffer(next)
+            } else {
+                binding.editor.loadDocumentText("")
+                refreshTabs()
+                refreshFileTree()
+            }
+        } else {
+            refreshTabs()
+        }
+    }
+
+    // ==================== VIM STATUS BAR & EXTRA-KEYS BAR ====================
+
+    private fun renderVimStatusBar(st: VimUiState) {
+        binding.tvVimMode.text = st.mode.displayName
+        val pillColor = when (st.mode) {
+            VimMode.NORMAL -> ContextCompat.getColor(this, R.color.vimo_accent)
+            VimMode.INSERT -> ContextCompat.getColor(this, R.color.vimo_green)
+            VimMode.VISUAL_CHAR, VimMode.VISUAL_LINE, VimMode.VISUAL_BLOCK -> ContextCompat.getColor(this, R.color.vimo_mauve)
+            VimMode.REPLACE -> ContextCompat.getColor(this, R.color.vimo_red)
+            VimMode.COMMAND, VimMode.SEARCH_FORWARD, VimMode.SEARCH_BACKWARD -> ContextCompat.getColor(this, R.color.vimo_peach)
+        }
+        (binding.tvVimMode.background.mutate() as? GradientDrawable)?.setColor(pillColor)
+        binding.tvVimMode.setTextColor(ContextCompat.getColor(this, R.color.vimo_on_accent))
+
+        val statusText = when {
+            st.commandPrefix.isNotEmpty() -> "${st.commandPrefix}${st.commandText}▌"
+            st.statusMessage.isNotEmpty() -> st.statusMessage
+            else -> {
+                val filePart = activeBuffer?.let { if (it.dirty) "${it.name} [+]" else it.name } ?: "[No File]"
+                val syncPart = when {
+                    isSyncing && syncProgressText.isNotBlank() -> "  ↻ $syncProgressText"
+                    isSyncing -> "  ↻ syncing..."
+                    lastSyncSummary.isNotBlank() && activeWorkspace.isCloudSynced -> "  $lastSyncSummary"
+                    else -> ""
+                }
+                filePart + syncPart
+            }
+        }
+        binding.tvVimStatus.text = statusText
+        binding.tvVimPending.text = st.pendingKeys
+        binding.tvVimPos.text = "${st.cursor.line + 1}:${st.cursor.col + 1}"
+    }
+
+    private fun setupExtraKeysBar() {
+        binding.keyEsc.setOnClickListener {
+            binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.ESCAPE))
+        }
+        binding.keyCtrl.setOnClickListener {
+            val armed = !binding.editor.ctrlStickyArmed
+            binding.editor.ctrlStickyArmed = armed
+            binding.keyCtrl.isSelected = armed
+        }
+
+        val keys: List<Pair<String, () -> Unit>> = listOf(
+            "TAB" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.TAB)) },
+            ":" to { binding.editor.dispatchVimKey(VimKey.CharKey(':')) },
+            "/" to { binding.editor.dispatchVimKey(VimKey.CharKey('/')) },
+            "←" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.LEFT)) },
+            "↓" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.DOWN)) },
+            "↑" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.UP)) },
+            "→" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.RIGHT)) },
+            "C-v" to { binding.editor.dispatchVimKey(VimKey.CharKey('v', ctrl = true)) },
+            "C-r" to { binding.editor.dispatchVimKey(VimKey.CharKey('r', ctrl = true)) },
+            "-" to { binding.editor.dispatchVimKey(VimKey.CharKey('-')) },
+            "_" to { binding.editor.dispatchVimKey(VimKey.CharKey('_')) },
+            "|" to { binding.editor.dispatchVimKey(VimKey.CharKey('|')) },
+            "{" to { binding.editor.dispatchVimKey(VimKey.CharKey('{')) },
+            "}" to { binding.editor.dispatchVimKey(VimKey.CharKey('}')) },
+            "(" to { binding.editor.dispatchVimKey(VimKey.CharKey('(')) },
+            ")" to { binding.editor.dispatchVimKey(VimKey.CharKey(')')) },
+            "\"" to { binding.editor.dispatchVimKey(VimKey.CharKey('"')) },
+            "'" to { binding.editor.dispatchVimKey(VimKey.CharKey('\'')) },
+            "$" to { binding.editor.dispatchVimKey(VimKey.CharKey('$')) },
+            "^" to { binding.editor.dispatchVimKey(VimKey.CharKey('^')) },
+            "%" to { binding.editor.dispatchVimKey(VimKey.CharKey('%')) },
+            "*" to { binding.editor.dispatchVimKey(VimKey.CharKey('*')) },
+            "~" to { binding.editor.dispatchVimKey(VimKey.CharKey('~')) }
+        )
+
+        val dp = resources.displayMetrics.density
+        val keyTextColor = ContextCompat.getColor(this, R.color.vimo_text)
+        val container = binding.extraKeysScrollContainer
+        container.removeAllViews()
+        for ((label, action) in keys) {
+            val btn = TextView(this).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(keyTextColor)
+                setBackgroundResource(R.drawable.bg_extra_key)
+                typeface = Typeface.MONOSPACE
+                val lp = LinearLayout.LayoutParams((38 * dp).toInt(), (32 * dp).toInt()).apply {
+                    marginEnd = (4 * dp).toInt()
+                }
+                layoutParams = lp
+                setOnClickListener { action() }
+            }
+            container.addView(btn)
+        }
+    }
+
+    // ==================== CLOUD SYNC & STORAGE ACCESS ====================
+
+    private fun handleOAuthIntent(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "vimo" && uri.host == "oauth" && uri.path?.startsWith("/dropbox") == true) {
+            val code = uri.getQueryParameter("code")
+            val err = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+            if (err != null) {
+                Toast.makeText(this, "Dropbox sign-in cancelled: $err", Toast.LENGTH_LONG).show()
+                return
+            }
+            if (!code.isNullOrBlank()) {
+                Toast.makeText(this, "Completing Dropbox sign-in...", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    runCatching { dropboxProvider.completeAuthFromCode(code) }
+                        .onSuccess {
+                            Toast.makeText(this@MainActivity, "Dropbox connected! Pick a folder in Sync.", Toast.LENGTH_LONG).show()
+                            binding.btnSync.performClick()
+                        }
+                        .onFailure { ex ->
+                            Toast.makeText(this@MainActivity, "Dropbox auth error: ${ex.message}", Toast.LENGTH_LONG).show()
+                        }
+                }
+            }
+        }
+    }
+
+    private fun triggerSync(debounced: Boolean) {
+        if (!activeWorkspace.isCloudSynced || !dropboxProvider.isAuthenticated()) return
+        syncJob?.cancel()
+        syncJob = lifecycleScope.launch {
+            if (debounced) delay(1200L)
+            isSyncing = true
+            syncProgressText = "checking..."
+            renderVimStatusBar(binding.editor.vimState)
+            val filter = SyncFilter(
+                maxFileSizeBytes = prefs.syncMaxFileSizeMb.toLong() * 1024L * 1024L,
+                skipBinaryFiles = prefs.syncSkipBinaryFiles
+            )
+            val report = syncEngine.syncWorkspace(activeWorkspace, filter) { progress ->
+                runOnUiThread {
+                    syncProgressText = progress
+                    renderVimStatusBar(binding.editor.vimState)
+                }
+            }
+            isSyncing = false
+            syncProgressText = ""
+            lastSyncSummary = report.summary()
+            refreshFileTree()
+            // Reload active buffer cleanly if remote updated it and it is not dirty
+            activeBuffer?.let { buf ->
+                if (!buf.dirty && buf.file.exists()) {
+                    val diskText = runCatching { buf.file.readText() }.getOrNull()
+                    if (diskText != null && diskText != buf.content) {
+                        buf.content = diskText
+                        binding.editor.loadDocumentText(diskText, buf.cursor)
+                    }
+                }
+            }
+            renderVimStatusBar(binding.editor.vimState)
+            if (report.error != null || report.conflicts > 0) {
+                Toast.makeText(this@MainActivity, lastSyncSummary, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun updateStoragePermissionBanner() {
+        val needs = !workspaceStore.hasAllFilesAccess()
+        binding.btnGrantStorage.visibility = if (needs) View.VISIBLE else View.GONE
+    }
+
+    private fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }.onFailure {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        }
+    }
+}

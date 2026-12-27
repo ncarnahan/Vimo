@@ -1,0 +1,84 @@
+{
+  "name": "Catppuccin Mocha",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#1E1E2E",
+    "editor.foreground": "#CDD6F4",
+    "editor.lineHighlightBackground": "#2A2B3D",
+    "editor.selectionBackground": "#45475A",
+    "editorCursor.foreground": "#F5E0DC",
+    "editorLineNumber.foreground": "#6C7086",
+    "editorLineNumber.activeForeground": "#CBA6F7",
+    "editorIndentGuide.background": "#313244"
+  },
+  "tokenColors": [
+    {
+      "scope": ["comment", "punctuation.definition.comment"],
+      "settings": { "foreground": "#6C7086", "fontStyle": "italic" }
+    },
+    {
+      "scope": ["keyword", "storage.type", "storage.modifier"],
+      "settings": { "foreground": "#CBA6F7" }
+    },
+    {
+      "scope": ["string", "punctuation.definition.string"],
+      "settings": { "foreground": "#A6E3A1" }
+    },
+    {
+      "scope": ["constant.numeric", "constant.language", "constant.character.escape"],
+      "settings": { "foreground": "#FAB387" }
+    },
+    {
+      "scope": ["entity.name.function", "support.function"],
+      "settings": { "foreground": "#89B4FA" }
+    },
+    {
+      "scope": ["entity.name.type", "entity.name.class", "support.type", "support.class"],
+      "settings": { "foreground": "#F9E2AF" }
+    },
+    {
+      "scope": ["variable", "variable.parameter"],
+      "settings": { "foreground": "#CDD6F4" }
+    },
+    {
+      "scope": ["entity.name.tag", "support.type.property-name"],
+      "settings": { "foreground": "#89B4FA" }
+    },
+    {
+      "scope": ["entity.other.attribute-name"],
+      "settings": { "foreground": "#F9E2AF" }
+    },
+    {
+      "scope": ["markup.heading", "entity.name.section"],
+      "settings": { "foreground": "#F38BA8", "fontStyle": "bold" }
+    },
+    {
+      "scope": ["markup.bold"],
+      "settings": { "foreground": "#FAB387", "fontStyle": "bold" }
+    },
+    {
+      "scope": ["markup.italic"],
+      "settings": { "foreground": "#F5C2E7", "fontStyle": "italic" }
+    },
+    {
+      "scope": ["markup.inline.raw", "markup.fenced_code"],
+      "settings": { "foreground": "#A6E3A1" }
+    },
+    {
+      "scope": ["markup.underline.link", "string.other.link"],
+      "settings": { "foreground": "#89B4FA" }
+    },
+    {
+      "scope": ["markup.quote"],
+      "settings": { "foreground": "#94E2D5", "fontStyle": "italic" }
+    },
+    {
+      "scope": ["markup.list"],
+      "settings": { "foreground": "#F9E2AF" }
+    },
+    {
+      "scope": ["keyword.operator"],
+      "settings": { "foreground": "#89DCEB" }
+    }
+  ]
+}

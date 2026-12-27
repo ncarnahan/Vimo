@@ -1,0 +1,80 @@
+{
+  "name": "Fountain",
+  "scopeName": "text.fountain",
+  "patterns": [
+    {
+      "name": "comment.block.boneyard.fountain",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
+      "name": "markup.quote.note.fountain",
+      "begin": "\\[\\[",
+      "end": "\\]\\]"
+    },
+    {
+      "name": "markup.heading.section.fountain",
+      "match": "^\\s*#{1,6}\\s+.*$"
+    },
+    {
+      "name": "keyword.operator.pagebreak.fountain",
+      "match": "^\\s*={3,}\\s*$"
+    },
+    {
+      "name": "comment.line.synopsis.fountain",
+      "match": "^\\s*=(?!=).*$"
+    },
+    {
+      "name": "markup.heading.scene.fountain",
+      "match": "(?i)^\\s*(INT\\.?/EXT\\.?|EXT\\.?/INT\\.?|INT\\.|EXT\\.|EST\\.|I/E\\.?)\\s+.*$"
+    },
+    {
+      "name": "markup.heading.scene.forced.fountain",
+      "match": "^\\.[^.\\s].*$"
+    },
+    {
+      "name": "markup.bold.centered.fountain",
+      "match": "^\\s*>.*<\\s*$"
+    },
+    {
+      "name": "keyword.control.transition.forced.fountain",
+      "match": "^\\s*>[^<].*$"
+    },
+    {
+      "name": "keyword.control.transition.fountain",
+      "match": "^\\s*([A-Z0-9][A-Z0-9\\s]*TO:|FADE (IN|OUT|TO BLACK)[.:])\\s*$"
+    },
+    {
+      "name": "markup.italic.lyric.fountain",
+      "match": "^\\s*~.*$"
+    },
+    {
+      "name": "support.type.property-name.titlepage.fountain",
+      "match": "^(Title|Credit|Author|Authors|Source|Notes|Draft date|Date|Contact|Copyright|Revision|Watermark)(?=\\s*:)"
+    },
+    {
+      "name": "entity.name.type.character.forced.fountain",
+      "match": "^\\s*@.*$"
+    },
+    {
+      "name": "string.parenthetical.fountain",
+      "match": "^\\s*\\([^()]+\\)\\s*$"
+    },
+    {
+      "name": "entity.name.type.character.fountain",
+      "match": "^\\s*[A-Z][A-Z0-9 .'\\-]{1,}(\\s*\\([^)]+\\))?\\s*\\^?\\s*$"
+    },
+    {
+      "name": "markup.bold.fountain",
+      "match": "\\*{2,3}[^*]+\\*{2,3}"
+    },
+    {
+      "name": "markup.italic.fountain",
+      "match": "(?<!\\*)\\*[^*]+\\*(?!\\*)"
+    },
+    {
+      "name": "markup.underline.link.fountain",
+      "match": "(?<!_)_[^_]+_(?!_)"
+    }
+  ]
+}

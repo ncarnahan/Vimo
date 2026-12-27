@@ -1,0 +1,16 @@
+{
+  "name": "Kotlin",
+  "scopeName": "source.kotlin",
+  "patterns": [
+    { "name": "comment.line.double-slash.kotlin", "match": "//.*$" },
+    { "name": "comment.block.kotlin", "begin": "/\\*", "end": "\\*/" },
+    { "name": "string.quoted.triple.kotlin", "begin": "\"\"\"", "end": "\"\"\"" },
+    { "name": "string.quoted.double.kotlin", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.kotlin", "match": "\\\\." }] },
+    { "name": "string.quoted.single.kotlin", "match": "'(\\\\.|[^'\\\\])'" },
+    { "name": "keyword.control.kotlin", "match": "\\b(package|import|class|interface|object|fun|val|var|if|else|when|for|while|do|return|break|continue|throw|try|catch|finally|in|is|as|by|where|companion|data|sealed|enum|open|abstract|override|private|protected|public|internal|inline|suspend|lateinit|const|typealias|init|constructor|super|this|it|get|set)\\b" },
+    { "name": "constant.language.kotlin", "match": "\\b(true|false|null)\\b" },
+    { "name": "constant.numeric.kotlin", "match": "\\b(0x[0-9a-fA-F_]+|\\d[\\d_]*(\\.\\d+)?[fFdDlL]?)\\b" },
+    { "name": "entity.name.function.kotlin", "match": "\\b[a-zA-Z_][a-zA-Z0-9_]*(?=\\s*\\()" },
+    { "name": "entity.name.type.kotlin", "match": "\\b[A-Z][a-zA-Z0-9_]*\\b" }
+  ]
+}

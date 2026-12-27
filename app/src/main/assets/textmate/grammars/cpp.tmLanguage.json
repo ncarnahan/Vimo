@@ -1,0 +1,16 @@
+{
+  "name": "C/C++",
+  "scopeName": "source.cpp",
+  "patterns": [
+    { "name": "comment.line.double-slash.cpp", "match": "//.*$" },
+    { "name": "comment.block.cpp", "begin": "/\\*", "end": "\\*/" },
+    { "name": "keyword.other.preprocessor.cpp", "match": "^\\s*#\\s*[a-zA-Z_]+" },
+    { "name": "string.quoted.double.cpp", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.cpp", "match": "\\\\." }] },
+    { "name": "string.quoted.single.cpp", "match": "'(\\\\.|[^'\\\\])'" },
+    { "name": "keyword.control.cpp", "match": "\\b(auto|break|case|catch|class|const|constexpr|continue|default|delete|do|else|enum|explicit|extern|for|friend|goto|if|inline|namespace|new|noexcept|operator|override|private|protected|public|return|sizeof|static|struct|switch|template|this|throw|try|typedef|typename|union|using|virtual|volatile|while)\\b" },
+    { "name": "support.type.cpp", "match": "\\b(void|bool|char|short|int|long|float|double|unsigned|signed|size_t|uint8_t|uint16_t|uint32_t|uint64_t|int32_t|int64_t|std|string|vector)\\b" },
+    { "name": "constant.language.cpp", "match": "\\b(true|false|nullptr|NULL)\\b" },
+    { "name": "constant.numeric.cpp", "match": "\\b(0x[0-9a-fA-F]+|\\d+(\\.\\d+)?[fFuUlL]*)\\b" },
+    { "name": "entity.name.function.cpp", "match": "\\b[a-zA-Z_][a-zA-Z0-9_]*(?=\\s*\\()" }
+  ]
+}
