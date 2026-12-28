@@ -17,10 +17,13 @@ internal class VimUndoManager(private val maxGroups: Int = 200) {
     private val undoStack = ArrayDeque<UndoGroup>()
     private val redoStack = ArrayDeque<UndoGroup>()
     private var openGroup: UndoGroup? = null
+    private var groupDepth: Int = 0
 
     fun beginGroup(cursor: VimPos) {
-        if (openGroup != null) return
-        openGroup = UndoGroup(cursorBefore = cursor, cursorAfter = cursor)
+        if (groupDepth == 0) {
+            openGroup = UndoGroup(cursorBefore = cursor, cursorAfter = cursor)
+        }
+        groupDepth++
     }
 
     fun recordEdit(buffer: VimBuffer, start: VimPos, end: VimPos, replacement: String, cursorAfter: VimPos) {
@@ -53,15 +56,42 @@ internal class VimUndoManager(private val maxGroups: Int = 200) {
     }
 
     fun endGroup(cursorAfter: VimPos) {
+        if (groupDepth <= 0) return
+        groupDepth--
         val active = openGroup ?: return
-        openGroup = null
         active.cursorAfter = cursorAfter
-        if (active.edits.isNotEmpty()) {
-            pushGroup(active)
+        if (groupDepth == 0) {
+            openGroup = null
+            if (active.edits.isNotEmpty()) {
+                pushGroup(active)
+            }
         }
     }
 
-    fun pushStandalone(cursorBefore: VimPos, cursorAfter: VimPos, block: (applyEdit: (VimPos, VimPos, String) -> Unit) -> Unit, buffer: VimBuffer) {
+    fun pushStandalone(
+        cursorBefore: VimPos,
+        cursorAfter: VimPos,
+        block: (applyEdit: (VimPos, VimPos, String) -> Unit) -> Unit,
+        buffer: VimBuffer
+    ) {
+        val active = openGroup
+        if (active != null) {
+            var anyEdit = false
+            block { s, e, rep ->
+                val from = if (s <= e) s else e
+                val to = if (s <= e) e else s
+                val deleted = buffer.getTextRange(from, to)
+                buffer.replace(from, to, rep)
+                active.edits.add(AtomicEdit(from, deleted, rep, computeEndAfterInsert(from, rep)))
+                anyEdit = true
+            }
+            if (anyEdit) {
+                active.cursorAfter = cursorAfter
+                redoStack.clear()
+            }
+            return
+        }
+
         val group = UndoGroup(cursorBefore = cursorBefore, cursorAfter = cursorAfter)
         block { s, e, rep ->
             val from = if (s <= e) s else e
@@ -77,7 +107,7 @@ internal class VimUndoManager(private val maxGroups: Int = 200) {
     }
 
     fun undo(buffer: VimBuffer): VimPos? {
-        if (undoStack.isEmpty()) return null
+        if (groupDepth > 0 || undoStack.isEmpty()) return null
         val group = undoStack.removeLast()
         for (i in group.edits.lastIndex downTo 0) {
             val edit = group.edits[i]
@@ -88,7 +118,7 @@ internal class VimUndoManager(private val maxGroups: Int = 200) {
     }
 
     fun redo(buffer: VimBuffer): VimPos? {
-        if (redoStack.isEmpty()) return null
+        if (groupDepth > 0 || redoStack.isEmpty()) return null
         val group = redoStack.removeLast()
         for (edit in group.edits) {
             val endBefore = computeEndAfterInsert(edit.start, edit.deletedText)
@@ -102,6 +132,7 @@ internal class VimUndoManager(private val maxGroups: Int = 200) {
         undoStack.clear()
         redoStack.clear()
         openGroup = null
+        groupDepth = 0
     }
 
     private fun pushGroup(group: UndoGroup) {

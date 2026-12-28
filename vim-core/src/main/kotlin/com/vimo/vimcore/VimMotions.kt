@@ -386,4 +386,178 @@ internal object VimMotions {
         }
         return null
     }
+
+    fun sentenceForward(buffer: VimBuffer, cursor: VimPos, count: Int): MotionResult {
+        val text = buffer.getText()
+        if (text.isEmpty()) return MotionResult(VimPos(0, 0))
+        var offset = posToOffset(buffer, cursor)
+        repeat(count) {
+            var i = offset
+            // If currently on blank line, skip to next non-blank
+            while (i < text.length && (text[i] == '\n' || text[i] == ' ' || text[i] == '\t')) i++
+            if (i > offset && (offset == 0 || text[offset] == '\n')) {
+                offset = i.coerceAtMost((text.length - 1).coerceAtLeast(0))
+                return@repeat
+            }
+            // Scan forward for sentence terminator [.!?] followed by closing quotes/brackets + whitespace/newline, or blank line
+            var found = -1
+            while (i < text.length) {
+                if (text[i] == '\n' && i + 1 < text.length && text[i + 1] == '\n') {
+                    var j = i + 1
+                    while (j < text.length && text[j].isWhitespace()) j++
+                    found = j.coerceAtMost((text.length - 1).coerceAtLeast(0))
+                    break
+                }
+                if (text[i] == '.' || text[i] == '!' || text[i] == '?') {
+                    var j = i + 1
+                    while (j < text.length && text[j] in setOf('"', '\'', ')', ']')) j++
+                    if (j >= text.length || text[j].isWhitespace()) {
+                        while (j < text.length && text[j].isWhitespace()) j++
+                        found = j.coerceAtMost((text.length - 1).coerceAtLeast(0))
+                        break
+                    }
+                }
+                i++
+            }
+            offset = if (found != -1) found else (text.length - 1).coerceAtLeast(0)
+        }
+        return MotionResult(offsetToPos(buffer, offset), inclusive = false)
+    }
+
+    fun sentenceBackward(buffer: VimBuffer, cursor: VimPos, count: Int): MotionResult {
+        val text = buffer.getText()
+        if (text.isEmpty()) return MotionResult(VimPos(0, 0))
+        var offset = posToOffset(buffer, cursor)
+        repeat(count) {
+            if (offset <= 0) {
+                offset = 0
+                return@repeat
+            }
+            var i = offset - 1
+            while (i > 0 && text[i].isWhitespace()) i--
+            // Step past immediate sentence terminator if we were right at start of next sentence
+            while (i > 0 && text[i] in setOf('"', '\'', ')', ']')) i--
+            if (i > 0 && (text[i] == '.' || text[i] == '!' || text[i] == '?')) i--
+
+            var found = 0
+            while (i > 0) {
+                if (text[i] == '\n' && i > 0 && text[i - 1] == '\n') {
+                    var j = i + 1
+                    while (j < offset && text[j].isWhitespace()) j++
+                    if (j < offset) {
+                        found = j
+                        break
+                    }
+                }
+                if (text[i] == '.' || text[i] == '!' || text[i] == '?') {
+                    var j = i + 1
+                    while (j < text.length && text[j] in setOf('"', '\'', ')', ']')) j++
+                    if (j < text.length && text[j].isWhitespace()) {
+                        while (j < offset && text[j].isWhitespace()) j++
+                        if (j < offset) {
+                            found = j
+                            break
+                        }
+                    }
+                }
+                i--
+            }
+            offset = found
+        }
+        return MotionResult(offsetToPos(buffer, offset), inclusive = false)
+    }
+
+    fun sectionJump(buffer: VimBuffer, cursor: VimPos, count: Int, forward: Boolean): MotionResult {
+        val lastLine = (buffer.lineCount - 1).coerceAtLeast(0)
+        var line = cursor.line
+        repeat(count) {
+            var found = -1
+            if (forward) {
+                for (l in (line + 1)..lastLine) {
+                    val t = buffer.getLine(l)
+                    if (t.startsWith("{") || t.startsWith("#")) {
+                        found = l
+                        break
+                    }
+                }
+                line = if (found != -1) found else lastLine
+            } else {
+                for (l in (line - 1) downTo 0) {
+                    val t = buffer.getLine(l)
+                    if (t.startsWith("{") || t.startsWith("#")) {
+                        found = l
+                        break
+                    }
+                }
+                line = if (found != -1) found else 0
+            }
+        }
+        return MotionResult(VimPos(line, 0), linewise = true)
+    }
+
+    fun unmatchedBraceJump(buffer: VimBuffer, cursor: VimPos, count: Int, forward: Boolean): MotionResult? {
+        val text = buffer.getText()
+        if (text.isEmpty()) return null
+        var offset = posToOffset(buffer, cursor)
+        var lastFound = -1
+        repeat(count) {
+            var depth = 0
+            var found = -1
+            if (forward) {
+                var i = offset + 1
+                while (i < text.length) {
+                    when (text[i]) {
+                        '{' -> depth++
+                        '}' -> {
+                            if (depth == 0) {
+                                found = i
+                                break
+                            }
+                            depth--
+                        }
+                    }
+                    i++
+                }
+            } else {
+                var i = offset - 1
+                while (i >= 0) {
+                    when (text[i]) {
+                        '}' -> depth++
+                        '{' -> {
+                            if (depth == 0) {
+                                found = i
+                                break
+                            }
+                            depth--
+                        }
+                    }
+                    i--
+                }
+            }
+            if (found == -1) return@repeat
+            offset = found
+            lastFound = found
+        }
+        return if (lastFound != -1) MotionResult(offsetToPos(buffer, lastFound), inclusive = false) else null
+    }
+
+    fun posToOffset(buffer: VimBuffer, pos: VimPos): Int {
+        var offset = 0
+        val targetLine = pos.line.coerceIn(0, (buffer.lineCount - 1).coerceAtLeast(0))
+        for (l in 0 until targetLine) {
+            offset += buffer.getLineLength(l) + 1
+        }
+        return offset + pos.col.coerceIn(0, buffer.getLineLength(targetLine))
+    }
+
+    fun offsetToPos(buffer: VimBuffer, targetOffset: Int): VimPos {
+        var remaining = targetOffset.coerceAtLeast(0)
+        for (l in 0 until buffer.lineCount) {
+            val len = buffer.getLineLength(l)
+            if (remaining <= len) return VimPos(l, remaining)
+            remaining -= (len + 1)
+        }
+        val last = (buffer.lineCount - 1).coerceAtLeast(0)
+        return VimPos(last, buffer.getLineLength(last))
+    }
 }

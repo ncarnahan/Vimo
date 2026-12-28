@@ -171,12 +171,17 @@ class MainActivity : AppCompatActivity() {
         editor.onExAction = { action ->
             when (action) {
                 is ExCommandAction.Save -> saveActiveBuffer()
+                is ExCommandAction.SaveAs -> saveActiveBufferAs(action.path)
                 is ExCommandAction.Quit -> closeActiveBuffer(force = action.force)
                 is ExCommandAction.SaveAndQuit -> {
                     saveActiveBuffer()
                     closeActiveBuffer(force = true)
                 }
                 is ExCommandAction.EditFile -> openRelativeOrAbsolutePath(action.path)
+                is ExCommandAction.NextBuffer -> cycleBuffer(delta = 1)
+                is ExCommandAction.PrevBuffer -> cycleBuffer(delta = -1)
+                is ExCommandAction.CloseBuffer -> closeActiveBuffer(force = action.force)
+                is ExCommandAction.ListBuffers -> showOpenBuffersDialog()
                 is ExCommandAction.SetOption -> {
                     when (action.name) {
                         "relativenumber" -> {
@@ -684,6 +689,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveActiveBufferAs(rawPath: String) {
+        val target = if (rawPath.startsWith("/")) File(rawPath) else File(activeWorkspace.rootDir, rawPath)
+        val textToWrite = binding.editor.text.toString()
+        runCatching {
+            target.parentFile?.mkdirs()
+            target.writeText(textToWrite)
+            refreshFileTree()
+            openFile(target, binding.editor.vimState.cursor)
+            binding.tvVimStatus.text = "\"${target.name}\" written"
+            if (activeWorkspace.isCloudSynced && dropboxProvider.isAuthenticated()) {
+                triggerSync(debounced = true)
+            }
+        }.onFailure { err ->
+            Toast.makeText(this, "Save as failed: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun cycleBuffer(delta: Int) {
+        if (openBuffers.size <= 1) return
+        val idx = openBuffers.indexOfFirst { it.path == activeBuffer?.path }.coerceAtLeast(0)
+        val nextIdx = (idx + delta).mod(openBuffers.size)
+        activateBuffer(openBuffers[nextIdx])
+    }
+
+    private fun showOpenBuffersDialog() {
+        if (openBuffers.isEmpty()) {
+            Toast.makeText(this, "No open buffers", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = openBuffers.mapIndexed { i, b ->
+            val mark = if (b.path == activeBuffer?.path) "%" else " "
+            val dirty = if (b.dirty) " [+]" else ""
+            "${i + 1} $mark ${b.name}$dirty"
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Buffers (:ls)")
+            .setItems(items) { _, which ->
+                openBuffers.getOrNull(which)?.let { activateBuffer(it) }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun closeActiveBuffer(force: Boolean) {
         val current = activeBuffer ?: return
         closeBuffer(current, force)
@@ -734,9 +782,10 @@ class MainActivity : AppCompatActivity() {
         (binding.tvVimMode.background.mutate() as? GradientDrawable)?.setColor(pillColor)
         binding.tvVimMode.setTextColor(ContextCompat.getColor(this, R.color.vimo_on_accent))
 
+        val recPrefix = st.recordingMacro?.let { "recording @$it  " }.orEmpty()
         val statusText = when {
             st.commandPrefix.isNotEmpty() -> "${st.commandPrefix}${st.commandText}▌"
-            st.statusMessage.isNotEmpty() -> st.statusMessage
+            st.statusMessage.isNotEmpty() -> recPrefix + st.statusMessage
             else -> {
                 val filePart = activeBuffer?.let { if (it.dirty) "${it.name} [+]" else it.name } ?: "[No File]"
                 val syncPart = when {
@@ -745,7 +794,7 @@ class MainActivity : AppCompatActivity() {
                     lastSyncSummary.isNotBlank() && activeWorkspace.isCloudSynced -> "  $lastSyncSummary"
                     else -> ""
                 }
-                filePart + syncPart
+                recPrefix + filePart + syncPart
             }
         }
         binding.tvVimStatus.text = statusText

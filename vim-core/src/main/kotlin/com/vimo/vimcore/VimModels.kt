@@ -64,9 +64,14 @@ data class SearchMatch(
 
 sealed interface ExCommandAction {
     data object Save : ExCommandAction
+    data class SaveAs(val path: String) : ExCommandAction
     data class Quit(val force: Boolean = false) : ExCommandAction
     data object SaveAndQuit : ExCommandAction
     data class EditFile(val path: String) : ExCommandAction
+    data object NextBuffer : ExCommandAction
+    data object PrevBuffer : ExCommandAction
+    data class CloseBuffer(val force: Boolean = false) : ExCommandAction
+    data object ListBuffers : ExCommandAction
     data class SetOption(val name: String, val boolValue: Boolean) : ExCommandAction
     data class ScrollCommand(val kind: ScrollKind) : ExCommandAction
 }
@@ -94,12 +99,18 @@ data class VimUiState(
     val searchHighlighted: Boolean = false,
     val searchMatches: List<SearchMatch> = emptyList(),
     val relativeNumbers: Boolean = true,
-    val wordWrap: Boolean = true
+    val wordWrap: Boolean = true,
+    val recordingMacro: Char? = null
 )
 
 interface VimHost {
     fun getClipboardText(): String? = null
     fun setClipboardText(text: String) {}
     fun getViewportLineCount(): Int = 30
+    fun getViewportFirstLine(): Int = 0
+    fun getViewportLastLine(): Int = Int.MAX_VALUE
+    fun moveDisplayLine(cursor: VimPos, deltaRows: Int, desiredCol: Int): VimPos? = null
+    fun displayLineStart(cursor: VimPos): VimPos? = null
+    fun displayLineEnd(cursor: VimPos): VimPos? = null
     fun onExAction(action: ExCommandAction) {}
 }

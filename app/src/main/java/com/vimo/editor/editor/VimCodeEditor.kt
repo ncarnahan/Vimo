@@ -40,6 +40,8 @@ class VimCodeEditor @JvmOverloads constructor(
     var ctrlStickyArmed: Boolean = false
 
     private var internalSync = false
+    private var loadingDocument = false
+    private var contentChangedDuringDispatch = false
     private var lastMode: VimMode = VimMode.NORMAL
     private var isDarkPalette: Boolean = true
     private var lastGutterOffsetY: Int = Int.MIN_VALUE
@@ -66,6 +68,48 @@ class VimCodeEditor @JvmOverloads constructor(
         override fun getViewportLineCount(): Int {
             val rh = rowHeight.coerceAtLeast(1)
             return (height / rh).coerceAtLeast(10)
+        }
+
+        override fun getViewportFirstLine(): Int =
+            firstVisibleLine.coerceIn(0, (text.lineCount - 1).coerceAtLeast(0))
+
+        override fun getViewportLastLine(): Int =
+            lastVisibleLine.coerceIn(0, (text.lineCount - 1).coerceAtLeast(0))
+
+        override fun moveDisplayLine(cursor: VimPos, deltaRows: Int, desiredCol: Int): VimPos? {
+            val rowCount = layout.rowCount
+            if (rowCount <= 0) return null
+            val safeLine = cursor.line.coerceIn(0, (text.lineCount - 1).coerceAtLeast(0))
+            val safeCol = cursor.col.coerceIn(0, text.getColumnCount(safeLine))
+            val curRowIdx = layout.getRowIndexForPosition(text.getCharIndex(safeLine, safeCol))
+            val curRow = layout.getRowAt(curRowIdx.coerceIn(0, rowCount - 1))
+            val visualOffset = (safeCol - curRow.startColumn).coerceAtLeast(0)
+            val targetRowIdx = (curRowIdx + deltaRows).coerceIn(0, rowCount - 1)
+            val targetRow = layout.getRowAt(targetRowIdx)
+            val maxColInRow = (targetRow.endColumn - 1).coerceAtLeast(targetRow.startColumn)
+            val targetCol = (targetRow.startColumn + visualOffset).coerceIn(targetRow.startColumn, maxColInRow)
+            return VimPos(targetRow.lineIndex, targetCol.coerceIn(0, text.getColumnCount(targetRow.lineIndex)))
+        }
+
+        override fun displayLineStart(cursor: VimPos): VimPos? {
+            val rowCount = layout.rowCount
+            if (rowCount <= 0) return null
+            val safeLine = cursor.line.coerceIn(0, (text.lineCount - 1).coerceAtLeast(0))
+            val safeCol = cursor.col.coerceIn(0, text.getColumnCount(safeLine))
+            val rowIdx = layout.getRowIndexForPosition(text.getCharIndex(safeLine, safeCol)).coerceIn(0, rowCount - 1)
+            val row = layout.getRowAt(rowIdx)
+            return VimPos(row.lineIndex, row.startColumn)
+        }
+
+        override fun displayLineEnd(cursor: VimPos): VimPos? {
+            val rowCount = layout.rowCount
+            if (rowCount <= 0) return null
+            val safeLine = cursor.line.coerceIn(0, (text.lineCount - 1).coerceAtLeast(0))
+            val safeCol = cursor.col.coerceIn(0, text.getColumnCount(safeLine))
+            val rowIdx = layout.getRowIndexForPosition(text.getCharIndex(safeLine, safeCol)).coerceIn(0, rowCount - 1)
+            val row = layout.getRowAt(rowIdx)
+            val endCol = (row.endColumn - 1).coerceAtLeast(row.startColumn)
+            return VimPos(row.lineIndex, endCol.coerceIn(0, text.getColumnCount(row.lineIndex)))
         }
 
         override fun onExAction(action: ExCommandAction) {
@@ -111,8 +155,11 @@ class VimCodeEditor @JvmOverloads constructor(
         subscribeAlways(ContentChangeEvent::class.java) {
             linkedGutter?.syncMetrics()
             linkedGutter?.invalidate()
-            if (!internalSync) {
-                onBufferModified?.invoke()
+            if (!loadingDocument) {
+                contentChangedDuringDispatch = true
+                if (!internalSync) {
+                    onBufferModified?.invoke()
+                }
             }
         }
     }
@@ -135,10 +182,12 @@ class VimCodeEditor @JvmOverloads constructor(
 
     fun loadDocumentText(contentText: String, initialCursor: VimPos = VimPos(0, 0)) {
         internalSync = true
+        loadingDocument = true
         try {
             setText(contentText)
             vimEngine.attachBuffer(SoraVimBuffer(text), initialCursor)
         } finally {
+            loadingDocument = false
             internalSync = false
         }
         syncFromEngine(scrollToCursor = true)
@@ -147,15 +196,14 @@ class VimCodeEditor @JvmOverloads constructor(
     }
 
     fun dispatchVimKey(key: VimKey) {
-        val beforeTextHash = text.length
+        contentChangedDuringDispatch = false
         internalSync = true
-        val prevMode = vimEngine.state.mode
-        val newState = try {
+        try {
             vimEngine.onKey(key)
         } finally {
             internalSync = false
         }
-        if (text.length != beforeTextHash || keyEditedMode(prevMode, key)) {
+        if (contentChangedDuringDispatch) {
             onBufferModified?.invoke()
         }
         syncFromEngine(scrollToCursor = true)

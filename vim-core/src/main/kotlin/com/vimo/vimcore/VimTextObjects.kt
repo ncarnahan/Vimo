@@ -17,6 +17,8 @@ internal object VimTextObjects {
             '{', '}', 'B' -> pairObject(buffer, cursor, inner, '{', '}')
             '<', '>' -> pairObject(buffer, cursor, inner, '<', '>')
             'p' -> paragraphObject(buffer, cursor, inner)
+            's' -> sentenceObject(buffer, cursor, inner)
+            't' -> tagObject(buffer, cursor, inner)
             else -> null
         }
     }
@@ -209,6 +211,99 @@ internal object VimTextObjects {
             endExclusive = VimPos(bottom, buffer.getLineLength(bottom)),
             linewise = true
         )
+    }
+
+    private fun sentenceObject(buffer: VimBuffer, cursor: VimPos, inner: Boolean): TextObjectRange? {
+        val text = buffer.getText()
+        if (text.isEmpty()) return null
+        val curOff = posToOffset(buffer, cursor).coerceIn(0, text.lastIndex)
+
+        // Find start of current sentence
+        var start = curOff
+        while (start > 0) {
+            val prev = text[start - 1]
+            if (prev == '\n' && start >= 2 && text[start - 2] == '\n') break
+            if (prev.isWhitespace()) {
+                var k = start - 1
+                while (k > 0 && text[k].isWhitespace()) k--
+                while (k > 0 && text[k] in setOf('"', '\'', ')', ']')) k--
+                if (text[k] == '.' || text[k] == '!' || text[k] == '?') break
+            }
+            start--
+        }
+        while (start < text.length && text[start].isWhitespace()) start++
+
+        // Find end of current sentence
+        var end = curOff
+        while (end < text.length) {
+            if (text[end] == '\n' && end + 1 < text.length && text[end + 1] == '\n') break
+            if (text[end] == '.' || text[end] == '!' || text[end] == '?') {
+                end++
+                while (end < text.length && text[end] in setOf('"', '\'', ')', ']')) end++
+                break
+            }
+            end++
+        }
+        if (end <= start) return null
+
+        if (!inner) {
+            var after = end
+            while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
+            if (after > end) {
+                end = after
+            } else {
+                while (start > 0 && (text[start - 1] == ' ' || text[start - 1] == '\t')) start--
+            }
+        }
+        return TextObjectRange(offsetToPos(buffer, start), offsetToPos(buffer, end))
+    }
+
+    private fun tagObject(buffer: VimBuffer, cursor: VimPos, inner: Boolean): TextObjectRange? {
+        val text = buffer.getText()
+        if (text.isEmpty()) return null
+        val curOff = posToOffset(buffer, cursor).coerceIn(0, text.lastIndex)
+
+        data class TagTok(val name: String, val isClose: Boolean, val isSelfClose: Boolean, val start: Int, val end: Int)
+        val tagRegex = Regex("<(/?)([A-Za-z][A-Za-z0-9:_-]*)(?:\\s[^<>]*?)?(/?)>")
+        val tokens = tagRegex.findAll(text).map { m ->
+            TagTok(
+                name = m.groupValues[2].lowercase(),
+                isClose = m.groupValues[1] == "/",
+                isSelfClose = m.groupValues[3] == "/",
+                start = m.range.first,
+                end = m.range.last + 1
+            )
+        }.toList()
+
+        // Match open/close pairs using a stack
+        val stack = ArrayDeque<TagTok>()
+        val pairs = mutableListOf<Pair<TagTok, TagTok>>()
+        for (tok in tokens) {
+            if (tok.isSelfClose) continue
+            if (!tok.isClose) {
+                stack.addLast(tok)
+            } else {
+                val matchIdx = stack.indexOfLast { it.name == tok.name }
+                if (matchIdx >= 0) {
+                    val open = stack[matchIdx]
+                    while (stack.size > matchIdx) stack.removeLast()
+                    pairs.add(open to tok)
+                }
+            }
+        }
+
+        // Pick innermost pair containing curOff
+        val enclosing = pairs
+            .filter { (open, close) -> curOff in open.start until close.end }
+            .minByOrNull { (open, close) -> close.end - open.start }
+            ?: return null
+
+        val (open, close) = enclosing
+        return if (inner) {
+            TextObjectRange(offsetToPos(buffer, open.end), offsetToPos(buffer, close.start))
+        } else {
+            TextObjectRange(offsetToPos(buffer, open.start), offsetToPos(buffer, close.end))
+        }
     }
 
     private fun posToOffset(buffer: VimBuffer, pos: VimPos): Int {
