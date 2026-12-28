@@ -236,6 +236,30 @@ class VimEngine(
         return state
     }
 
+    /**
+     * Replaces [start, end) with [replacement] inside the active Insert undo group.
+     * Used by Android IME post-correction (Gboard replaceText / setComposingRegion / suggestion tap).
+     */
+    fun onInsertReplaceRange(
+        start: VimPos,
+        end: VimPos,
+        replacement: String,
+        newCursor: VimPos? = null
+    ): VimUiState {
+        if (mode != VimMode.INSERT) return state
+        lastJInsertTimeMs = -1L
+        lastJInsertPos = null
+        val from = VimMotions.clampInsertPos(buffer, if (start <= end) start else end)
+        val to = VimMotions.clampInsertPos(buffer, if (start <= end) end else start)
+        val endAfter = VimUndoManager.computeEndAfterInsert(from, replacement)
+        val targetCursor = newCursor?.let { VimMotions.clampInsertPos(buffer, it) } ?: endAfter
+        undoManager.recordEdit(buffer, from, to, replacement, targetCursor)
+        cursor = targetCursor
+        desiredCol = cursor.col
+        refreshSearchMatches()
+        return state
+    }
+
     // ==================== NORMAL MODE ====================
 
     private fun handleNormalKey(key: VimKey) {

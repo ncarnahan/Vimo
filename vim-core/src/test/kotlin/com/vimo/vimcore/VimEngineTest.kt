@@ -505,4 +505,23 @@ class VimEngineTest {
         type(eng2, "<C-r>")
         assertEquals(after100, bigBuf.getText())
     }
+
+    @Test
+    fun insertReplaceRangeForImePostCorrectionAndUndo() {
+        val buf = InMemoryVimBuffer("hello ")
+        val engine = VimEngine(buf)
+
+        type(engine, "A")
+        engine.onInsertCommitText("wrold")
+        assertEquals("hello wrold", buf.getText())
+
+        // Simulate Gboard post-correction replacing "wrold" [6, 11) with "world"
+        engine.onInsertReplaceRange(VimPos(0, 6), VimPos(0, 11), "world")
+        assertEquals("hello world", buf.getText())
+        assertEquals(VimPos(0, 11), engine.state.cursor)
+
+        // Exiting Insert mode and undoing undoes the whole insert session cleanly
+        type(engine, "<Esc>u")
+        assertEquals("hello ", buf.getText())
+    }
 }

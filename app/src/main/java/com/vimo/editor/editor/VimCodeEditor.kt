@@ -4,13 +4,20 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.Build
 import android.text.InputType
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.SurroundingText
+import android.view.inputmethod.TextAttribute
+import androidx.annotation.RequiresApi
+import androidx.core.view.inputmethod.EditorInfoCompat
 import com.vimo.editor.ui.VimoTheme
 import com.vimo.editor.ui.VimoThemes
 import com.vimo.vimcore.ExCommandAction
@@ -51,10 +58,22 @@ class VimCodeEditor @JvmOverloads constructor(
     private var lastGutterRowCount: Int = Int.MIN_VALUE
     private var pendingScrollCommand: ScrollKind? = null
 
+    // IME composing & selection state (document char offsets, Insert mode only)
+    private var imeComposingStart: Int = -1
+    private var imeComposingEnd: Int = -1
+    private var imeSelStart: Int = -1
+    private var imeSelEnd: Int = -1
+    private var imeBatchDepth: Int = 0
+    private var imePendingSelectionUpdate: Boolean = false
+
     private val blockCursorPaint = Paint().apply { style = Paint.Style.FILL }
     private val visualSelPaint = Paint().apply { style = Paint.Style.FILL }
     private val searchMatchPaint = Paint().apply { style = Paint.Style.FILL }
     private val activeSearchPaint = Paint().apply { style = Paint.Style.FILL }
+    private val composingUnderlinePaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
 
     private val vimHost = object : VimHost {
         override fun getClipboardText(): String? {
@@ -144,6 +163,7 @@ class VimCodeEditor @JvmOverloads constructor(
 
         subscribeAlways(SelectionChangeEvent::class.java) { ev ->
             if (!internalSync && ev.cause == SelectionChangeEvent.CAUSE_TAP) {
+                clearImeComposingState()
                 val pos = VimPos(ev.left.line, ev.left.column)
                 vimEngine.setCursorFromTouch(pos)
                 syncFromEngine(scrollToCursor = false)
@@ -172,10 +192,13 @@ class VimCodeEditor @JvmOverloads constructor(
         visualSelPaint.color = theme.visualSelColor
         searchMatchPaint.color = theme.searchMatchColor
         activeSearchPaint.color = theme.activeSearchColor
+        composingUnderlinePaint.color = theme.accent
+        composingUnderlinePaint.strokeWidth = resources.displayMetrics.density * 1.5f
         invalidate()
     }
 
     fun loadDocumentText(contentText: String, initialCursor: VimPos = VimPos(0, 0)) {
+        clearImeComposingState()
         internalSync = true
         loadingDocument = true
         try {
@@ -216,6 +239,74 @@ class VimCodeEditor @JvmOverloads constructor(
         syncFromEngine(scrollToCursor = true)
     }
 
+    private fun currentCursorOffset(): Int {
+        val st = vimEngine.state
+        val safeLine = st.cursor.line.coerceIn(0, (text.lineCount - 1).coerceAtLeast(0))
+        val safeCol = st.cursor.col.coerceIn(0, text.getColumnCount(safeLine))
+        return text.getCharIndex(safeLine, safeCol).coerceIn(0, text.length)
+    }
+
+    private fun offsetToVimPos(offset: Int): VimPos {
+        val clamped = offset.coerceIn(0, text.length)
+        val cp = text.indexer.getCharPosition(clamped)
+        return VimPos(cp.line, cp.column)
+    }
+
+    private fun clearImeComposingState() {
+        imeComposingStart = -1
+        imeComposingEnd = -1
+        imeSelStart = -1
+        imeSelEnd = -1
+    }
+
+    private fun notifyImmSelection() {
+        if (imeBatchDepth > 0) {
+            imePendingSelectionUpdate = true
+            return
+        }
+        imePendingSelectionUpdate = false
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        if (vimEngine.state.mode == VimMode.INSERT) {
+            val cur = currentCursorOffset()
+            val sStart = if (imeSelStart >= 0) imeSelStart.coerceIn(0, text.length) else cur
+            val sEnd = if (imeSelEnd >= 0) imeSelEnd.coerceIn(0, text.length) else cur
+            val cStart = if (imeComposingStart >= 0) imeComposingStart.coerceIn(0, text.length) else -1
+            val cEnd = if (imeComposingEnd >= 0) imeComposingEnd.coerceIn(0, text.length) else -1
+            imm.updateSelection(this, sStart, sEnd, cStart, cEnd)
+        }
+    }
+
+    private fun dispatchInsertReplaceOffsets(
+        startOff: Int,
+        endOff: Int,
+        replacement: String,
+        newCursorOffset: Int? = null
+    ) {
+        val docLen = text.length
+        val fromOff = minOf(startOff, endOff).coerceIn(0, docLen)
+        val toOff = maxOf(startOff, endOff).coerceIn(fromOff, docLen)
+        val startPos = offsetToVimPos(fromOff)
+        val endPos = offsetToVimPos(toOff)
+
+        internalSync = true
+        try {
+            vimEngine.onInsertReplaceRange(startPos, endPos, replacement)
+            if (newCursorOffset != null) {
+                vimEngine.setCursorFromTouch(offsetToVimPos(newCursorOffset))
+            }
+        } finally {
+            internalSync = false
+        }
+        onBufferModified?.invoke()
+        syncFromEngine(scrollToCursor = true)
+    }
+
+    private fun setInsertCursorFromIme(offset: Int) {
+        val pos = offsetToVimPos(offset)
+        vimEngine.setCursorFromTouch(pos)
+        syncFromEngine(scrollToCursor = true)
+    }
+
     fun vimJumpToLine(lineIndex: Int) {
         vimEngine.setCursorFromTouch(VimPos(lineIndex, 0))
         syncFromEngine(scrollToCursor = true)
@@ -250,11 +341,14 @@ class VimCodeEditor @JvmOverloads constructor(
             val wasRaw = isRawImeMode(lastMode)
             val nowRaw = isRawImeMode(st.mode)
             lastMode = st.mode
+            clearImeComposingState()
             updateCursorStyle(st.mode)
             if (wasRaw != nowRaw) {
                 val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.restartInput(this)
             }
+        } else if (st.mode == VimMode.INSERT) {
+            notifyImmSelection()
         }
 
         linkedGutter?.syncMetrics()
@@ -325,12 +419,24 @@ class VimCodeEditor @JvmOverloads constructor(
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         val mode = vimEngine.state.mode
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
-        outAttrs.inputType = if (mode == VimMode.INSERT) {
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        if (mode == VimMode.INSERT) {
+            outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            val curOff = currentCursorOffset()
+            outAttrs.initialSelStart = curOff
+            outAttrs.initialSelEnd = curOff
+            val docLen = text.length
+            val winStart = (curOff - 512).coerceAtLeast(0)
+            val winEnd = (curOff + 512).coerceAtMost(docLen)
+            if (winEnd >= winStart) {
+                val sub = text.subSequence(winStart, winEnd)
+                EditorInfoCompat.setInitialSurroundingSubText(outAttrs, sub, winStart)
+            }
         } else {
-            InputType.TYPE_CLASS_TEXT or
+            outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
                 InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            outAttrs.initialSelStart = 0
+            outAttrs.initialSelEnd = 0
         }
         return VimInputConnection(this)
     }
@@ -339,28 +445,194 @@ class VimCodeEditor @JvmOverloads constructor(
         private val target: VimCodeEditor
     ) : BaseInputConnection(target, false) {
 
-        private var composingText: String = ""
+        private var rawComposingText: String = ""
         private var composingLastJMs: Long = -1L
+
+        private fun selStartOff(): Int {
+            val cur = target.currentCursorOffset()
+            return if (target.imeSelStart >= 0) target.imeSelStart.coerceIn(0, target.text.length) else cur
+        }
+
+        private fun selEndOff(): Int {
+            val cur = target.currentCursorOffset()
+            return if (target.imeSelEnd >= 0) target.imeSelEnd.coerceIn(0, target.text.length) else cur
+        }
+
+        private fun computeNewCursorOffset(replaceStart: Int, insertedLen: Int, newCursorPosition: Int): Int {
+            return if (newCursorPosition > 0) {
+                (replaceStart + insertedLen + newCursorPosition - 1).coerceIn(0, target.text.length + insertedLen)
+            } else {
+                (replaceStart + newCursorPosition).coerceAtLeast(0)
+            }
+        }
+
+        override fun beginBatchEdit(): Boolean {
+            target.imeBatchDepth++
+            return true
+        }
+
+        override fun endBatchEdit(): Boolean {
+            if (target.imeBatchDepth > 0) target.imeBatchDepth--
+            if (target.imeBatchDepth == 0 && target.imePendingSelectionUpdate) {
+                target.notifyImmSelection()
+            }
+            return target.imeBatchDepth > 0
+        }
+
+        override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence {
+            if (target.vimEngine.state.mode != VimMode.INSERT || n <= 0) return ""
+            val end = selStartOff()
+            val start = (end - n).coerceAtLeast(0)
+            return target.text.subSequence(start, end)
+        }
+
+        override fun getTextAfterCursor(n: Int, flags: Int): CharSequence {
+            if (target.vimEngine.state.mode != VimMode.INSERT || n <= 0) return ""
+            val start = selEndOff()
+            val end = (start + n).coerceAtMost(target.text.length)
+            return target.text.subSequence(start, end)
+        }
+
+        override fun getSelectedText(flags: Int): CharSequence? {
+            if (target.vimEngine.state.mode != VimMode.INSERT) return null
+            val s = target.imeSelStart
+            val e = target.imeSelEnd
+            if (s >= 0 && e > s && e <= target.text.length) {
+                return target.text.subSequence(s, e)
+            }
+            return null
+        }
+
+        @RequiresApi(Build.VERSION_CODES.S)
+        override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText {
+            if (target.vimEngine.state.mode != VimMode.INSERT) {
+                return SurroundingText("", 0, 0, 0)
+            }
+            val docLen = target.text.length
+            val s = selStartOff().coerceIn(0, docLen)
+            val e = selEndOff().coerceIn(s, docLen)
+            val start = (s - beforeLength.coerceAtLeast(0)).coerceAtLeast(0)
+            val end = (e + afterLength.coerceAtLeast(0)).coerceAtMost(docLen)
+            val slice = target.text.subSequence(start, end)
+            return SurroundingText(slice, s - start, e - start, start)
+        }
+
+        override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText {
+            val out = ExtractedText()
+            if (target.vimEngine.state.mode != VimMode.INSERT) {
+                out.text = ""
+                out.startOffset = 0
+                out.selectionStart = 0
+                out.selectionEnd = 0
+                return out
+            }
+            val docLen = target.text.length
+            val s = selStartOff().coerceIn(0, docLen)
+            val e = selEndOff().coerceIn(s, docLen)
+            val winStart = (s - 1024).coerceAtLeast(0)
+            val winEnd = (e + 1024).coerceAtMost(docLen)
+            out.text = target.text.subSequence(winStart, winEnd)
+            out.startOffset = winStart
+            out.selectionStart = s - winStart
+            out.selectionEnd = e - winStart
+            return out
+        }
+
+        override fun setSelection(start: Int, end: Int): Boolean {
+            if (target.vimEngine.state.mode != VimMode.INSERT) return true
+            val docLen = target.text.length
+            val s = minOf(start, end).coerceIn(0, docLen)
+            val e = maxOf(start, end).coerceIn(s, docLen)
+            if (s == e) {
+                target.imeSelStart = -1
+                target.imeSelEnd = -1
+                target.setInsertCursorFromIme(s)
+            } else {
+                target.imeSelStart = s
+                target.imeSelEnd = e
+                target.setInsertCursorFromIme(e)
+            }
+            return true
+        }
+
+        override fun setComposingRegion(start: Int, end: Int): Boolean {
+            if (target.vimEngine.state.mode != VimMode.INSERT) return true
+            val docLen = target.text.length
+            val s = minOf(start, end).coerceIn(0, docLen)
+            val e = maxOf(start, end).coerceIn(s, docLen)
+            if (s == e) {
+                target.imeComposingStart = -1
+                target.imeComposingEnd = -1
+            } else {
+                target.imeComposingStart = s
+                target.imeComposingEnd = e
+            }
+            composingLastJMs = -1L
+            target.notifyImmSelection()
+            target.invalidate()
+            return true
+        }
+
+        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        override fun replaceText(
+            start: Int,
+            end: Int,
+            text: CharSequence,
+            newCursorPosition: Int,
+            textAttribute: TextAttribute?
+        ): Boolean {
+            if (target.vimEngine.state.mode != VimMode.INSERT) {
+                return commitText(text, newCursorPosition)
+            }
+            val s = text.toString()
+            val docLen = target.text.length
+            val from = minOf(start, end).coerceIn(0, docLen)
+            val to = maxOf(start, end).coerceIn(from, docLen)
+            target.clearImeComposingState()
+            composingLastJMs = -1L
+            val targetCur = computeNewCursorOffset(from, s.length, newCursorPosition)
+            target.dispatchInsertReplaceOffsets(from, to, s, targetCur)
+            return true
+        }
 
         override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
             val s = text?.toString().orEmpty()
             val mode = target.vimEngine.state.mode
             if (mode == VimMode.INSERT) {
-                clearComposingInBuffer()
-                if (s.isNotEmpty()) {
-                    if (target.ctrlStickyArmed && s.length == 1) {
-                        target.ctrlStickyArmed = false
-                        target.onCtrlStickyConsumed?.invoke()
-                        target.dispatchVimKey(VimKey.CharKey(s[0], ctrl = true))
-                    } else {
-                        target.dispatchInsertCommit(s)
+                if (target.ctrlStickyArmed && s.length == 1) {
+                    target.ctrlStickyArmed = false
+                    target.onCtrlStickyConsumed?.invoke()
+                    target.clearImeComposingState()
+                    target.dispatchVimKey(VimKey.CharKey(s[0], ctrl = true))
+                    return true
+                }
+
+                val hasComposing = target.imeComposingStart >= 0 && target.imeComposingEnd >= target.imeComposingStart
+                val hasSelection = target.imeSelStart >= 0 && target.imeSelEnd > target.imeSelStart
+                if (!hasComposing && !hasSelection && s.length == 1 && newCursorPosition == 1) {
+                    // Single character commit with no active region: route through VimEngine for jk -> Esc
+                    target.dispatchVimKey(VimKey.CharKey(s[0]))
+                    return true
+                }
+
+                val docLen = target.text.length
+                val (rStart, rEnd) = when {
+                    hasComposing -> target.imeComposingStart.coerceIn(0, docLen) to target.imeComposingEnd.coerceIn(0, docLen)
+                    hasSelection -> target.imeSelStart.coerceIn(0, docLen) to target.imeSelEnd.coerceIn(0, docLen)
+                    else -> {
+                        val cur = target.currentCursorOffset()
+                        cur to cur
                     }
                 }
+                target.clearImeComposingState()
+                composingLastJMs = -1L
+                val targetCur = computeNewCursorOffset(rStart, s.length, newCursorPosition)
+                target.dispatchInsertReplaceOffsets(rStart, rEnd, s, targetCur)
                 return true
             }
 
             // Raw modes (Normal / Visual / Replace / Command / Search)
-            composingText = ""
+            rawComposingText = ""
             for (ch in s) {
                 if (ch == '\n') {
                     target.dispatchVimKey(VimKey.Special(SpecialKey.ENTER))
@@ -380,58 +652,92 @@ class VimCodeEditor @JvmOverloads constructor(
             val s = text?.toString().orEmpty()
             val mode = target.vimEngine.state.mode
             if (mode != VimMode.INSERT) {
-                // Even if an IME ignores NO_SUGGESTIONS, route incremental chars straight to Vim
-                val delta = if (s.startsWith(composingText)) s.substring(composingText.length) else s
-                composingText = s
+                val delta = if (s.startsWith(rawComposingText)) s.substring(rawComposingText.length) else s
+                rawComposingText = s
                 if (delta.isNotEmpty()) {
                     commitText(delta, 1)
-                    composingText = ""
+                    rawComposingText = ""
                 }
                 return true
             }
 
-            // Insert mode: check timed jk -> Esc even when Gboard composes "j" -> "jk"
+            val docLen = target.text.length
+            val hasComposing = target.imeComposingStart >= 0 && target.imeComposingEnd >= target.imeComposingStart
+            val hasSelection = target.imeSelStart >= 0 && target.imeSelEnd > target.imeSelStart
+            val (rStart, rEnd) = when {
+                hasComposing -> target.imeComposingStart.coerceIn(0, docLen) to target.imeComposingEnd.coerceIn(0, docLen)
+                hasSelection -> target.imeSelStart.coerceIn(0, docLen) to target.imeSelEnd.coerceIn(0, docLen)
+                else -> {
+                    val cur = target.currentCursorOffset()
+                    cur to cur
+                }
+            }
+            val oldComposing = if (hasComposing && rEnd >= rStart) {
+                target.text.subSequence(rStart, rEnd).toString()
+            } else {
+                ""
+            }
+
+            // Timed jk -> Esc even when Gboard composes "j" -> "jk"
             val now = System.currentTimeMillis()
             if (target.vimEngine.jkTimeoutMs > 0L &&
-                composingText.endsWith("j") && s == "${composingText}k" &&
+                oldComposing.endsWith("j") && s == "${oldComposing}k" &&
                 composingLastJMs >= 0L && (now - composingLastJMs) <= target.vimEngine.jkTimeoutMs
             ) {
-                // Replace composing text without the trailing 'j' and exit Insert mode
-                val prefixWithoutJ = composingText.dropLast(1)
-                clearComposingInBuffer()
-                if (prefixWithoutJ.isNotEmpty()) {
-                    target.dispatchInsertCommit(prefixWithoutJ)
-                }
+                val prefixWithoutJ = oldComposing.dropLast(1)
+                target.clearImeComposingState()
                 composingLastJMs = -1L
+                target.dispatchInsertReplaceOffsets(rStart, rEnd, prefixWithoutJ, rStart + prefixWithoutJ.length)
                 target.dispatchVimKey(VimKey.Special(SpecialKey.ESCAPE))
                 return true
             }
 
-            if (s == "${composingText}j" || (composingText.isEmpty() && s == "j")) {
+            if (s == "${oldComposing}j" || (oldComposing.isEmpty() && s == "j")) {
                 composingLastJMs = now
             } else {
                 composingLastJMs = -1L
             }
 
-            // Update buffer cleanly for predictive/swipe composing
-            clearComposingInBuffer()
-            if (s.isNotEmpty()) {
-                target.dispatchInsertCommit(s)
-                composingText = s
+            target.imeSelStart = -1
+            target.imeSelEnd = -1
+            if (s.isEmpty()) {
+                target.imeComposingStart = -1
+                target.imeComposingEnd = -1
+            } else {
+                target.imeComposingStart = rStart
+                target.imeComposingEnd = rStart + s.length
             }
+            val targetCur = computeNewCursorOffset(rStart, s.length, newCursorPosition)
+            target.dispatchInsertReplaceOffsets(rStart, rEnd, s, targetCur)
             return true
         }
 
         override fun finishComposingText(): Boolean {
-            composingText = ""
+            rawComposingText = ""
             composingLastJMs = -1L
+            if (target.imeComposingStart >= 0 || target.imeComposingEnd >= 0) {
+                target.imeComposingStart = -1
+                target.imeComposingEnd = -1
+                target.notifyImmSelection()
+                target.invalidate()
+            }
             return true
         }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            if (composingText.isNotEmpty() && beforeLength > 0) {
-                val drop = beforeLength.coerceAtMost(composingText.length)
-                composingText = composingText.dropLast(drop)
+            val mode = target.vimEngine.state.mode
+            if (mode == VimMode.INSERT) {
+                val docLen = target.text.length
+                val s = selStartOff().coerceIn(0, docLen)
+                val e = selEndOff().coerceIn(s, docLen)
+                val delStart = (s - beforeLength.coerceAtLeast(0)).coerceAtLeast(0)
+                val delEnd = (e + afterLength.coerceAtLeast(0)).coerceAtMost(docLen)
+                if (delEnd > delStart) {
+                    target.clearImeComposingState()
+                    composingLastJMs = -1L
+                    target.dispatchInsertReplaceOffsets(delStart, delEnd, "", delStart)
+                }
+                return true
             }
             repeat(beforeLength.coerceAtLeast(0)) {
                 target.dispatchVimKey(VimKey.Special(SpecialKey.BACKSPACE))
@@ -442,20 +748,40 @@ class VimCodeEditor @JvmOverloads constructor(
             return true
         }
 
+        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
+            if (target.vimEngine.state.mode != VimMode.INSERT) {
+                return deleteSurroundingText(beforeLength, afterLength)
+            }
+            val docLen = target.text.length
+            val s = selStartOff().coerceIn(0, docLen)
+            val e = selEndOff().coerceIn(s, docLen)
+            var delStart = s
+            var remainingBefore = beforeLength.coerceAtLeast(0)
+            while (remainingBefore > 0 && delStart > 0) {
+                delStart--
+                if (delStart > 0 && Character.isLowSurrogate(target.text[delStart]) && Character.isHighSurrogate(target.text[delStart - 1])) {
+                    delStart--
+                }
+                remainingBefore--
+            }
+            var delEnd = e
+            var remainingAfter = afterLength.coerceAtLeast(0)
+            while (remainingAfter > 0 && delEnd < docLen) {
+                if (delEnd + 1 < docLen && Character.isHighSurrogate(target.text[delEnd]) && Character.isLowSurrogate(target.text[delEnd + 1])) {
+                    delEnd += 2
+                } else {
+                    delEnd++
+                }
+                remainingAfter--
+            }
+            return deleteSurroundingText(s - delStart, delEnd - e)
+        }
+
         override fun sendKeyEvent(event: KeyEvent): Boolean {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 return target.handleAndroidKeyEvent(event)
             }
             return true
-        }
-
-        private fun clearComposingInBuffer() {
-            if (composingText.isEmpty()) return
-            val len = composingText.length
-            composingText = ""
-            repeat(len) {
-                target.dispatchVimKey(VimKey.Special(SpecialKey.BACKSPACE))
-            }
         }
     }
 
@@ -622,8 +948,21 @@ class VimCodeEditor @JvmOverloads constructor(
             }
         }
 
-        // 3. Block cursor (Normal / Visual) or underline cursor (Replace)
-        if (st.mode != VimMode.INSERT) {
+        // 3. Block cursor (Normal / Visual) or underline cursor (Replace), or IME composing underline (Insert)
+        if (st.mode == VimMode.INSERT && imeComposingStart >= 0 && imeComposingEnd > imeComposingStart && imeComposingEnd <= text.length) {
+            val cStartPos = offsetToVimPos(imeComposingStart)
+            val cEndPos = offsetToVimPos(imeComposingEnd)
+            if (cStartPos.line == cEndPos.line && cStartPos.line in firstLine..lastLine) {
+                val x1 = getCharOffsetX(cStartPos.line, cStartPos.col)
+                val y1Bottom = getCharOffsetY(cStartPos.line, cStartPos.col)
+                val y2Bottom = getCharOffsetY(cEndPos.line, cEndPos.col)
+                if (y1Bottom == y2Bottom) {
+                    val x2 = max(x1 + charW, getCharOffsetX(cEndPos.line, cEndPos.col))
+                    val lineY = y1Bottom - halfSpacing - resources.displayMetrics.density
+                    canvas.drawLine(x1, lineY, x2, lineY, composingUnderlinePaint)
+                }
+            }
+        } else if (st.mode != VimMode.INSERT) {
             val cLine = st.cursor.line.coerceIn(0, lineCount - 1)
             val lineLen = text.getColumnCount(cLine)
             val cCol = st.cursor.col.coerceIn(0, lineLen)
