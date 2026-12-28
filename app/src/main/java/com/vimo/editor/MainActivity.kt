@@ -890,6 +890,7 @@ class MainActivity : AppCompatActivity() {
             "(" to { binding.editor.dispatchVimKey(VimKey.CharKey('(')) },
             ")" to { binding.editor.dispatchVimKey(VimKey.CharKey(')')) },
             "\"" to { binding.editor.dispatchVimKey(VimKey.CharKey('"')) },
+            "+" to { binding.editor.dispatchVimKey(VimKey.CharKey('+')) },
             "'" to { binding.editor.dispatchVimKey(VimKey.CharKey('\'')) },
             "$" to { binding.editor.dispatchVimKey(VimKey.CharKey('$')) },
             "^" to { binding.editor.dispatchVimKey(VimKey.CharKey('^')) },

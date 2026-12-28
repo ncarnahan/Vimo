@@ -3131,15 +3131,16 @@ class VimEngine(
             yankRegister = entry
         }
 
-        when {
-            explicitReg == null || explicitReg == '"' || explicitReg == '+' || explicitReg == '*' -> {
+        val reg = explicitReg ?: return
+        when (reg) {
+            '+', '*' -> {
                 host.setClipboardText(entry.text)
             }
-            explicitReg in 'a'..'z' -> {
-                namedRegisters[explicitReg] = entry
+            in 'a'..'z' -> {
+                namedRegisters[reg] = entry
             }
-            explicitReg in 'A'..'Z' -> {
-                val lower = explicitReg.lowercaseChar()
+            in 'A'..'Z' -> {
+                val lower = reg.lowercaseChar()
                 val existing = namedRegisters[lower]
                 if (existing == null) {
                     namedRegisters[lower] = entry
@@ -3164,14 +3165,7 @@ class VimEngine(
             explicitReg != null && (explicitReg in 'a'..'z' || explicitReg in 'A'..'Z') -> {
                 namedRegisters[explicitReg.lowercaseChar()] ?: VimRegisterEntry("")
             }
-            else -> {
-                val clip = host.getClipboardText()
-                if (clip != null && clip != unnamedRegister.text) {
-                    VimRegisterEntry(clip, linewise = false)
-                } else {
-                    unnamedRegister
-                }
-            }
+            else -> unnamedRegister
         }
     }
 

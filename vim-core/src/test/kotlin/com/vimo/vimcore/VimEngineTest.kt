@@ -127,10 +127,19 @@ class VimEngineTest {
 
         type(engine, "jdd")
         assertEquals("line1\nline3", buf.getText())
-        assertEquals("line2", host.clipboard)
+        // Unnamed delete/change must NOT touch the OS system clipboard
+        assertEquals(null, host.clipboard)
 
+        // Explicit "+ register DOES copy to the OS system clipboard
+        type(engine, "\"+yy")
+        assertEquals("line3", host.clipboard)
+
+        type(engine, "ggjdd")
         type(engine, "p")
-        assertEquals("line1\nline3\nline2", buf.getText())
+        assertEquals("line1\nline3", buf.getText())
+
+        type(engine, "u")
+        assertEquals("line1", buf.getText())
 
         type(engine, "u")
         assertEquals("line1\nline3", buf.getText())
