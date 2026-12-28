@@ -3,6 +3,7 @@ package com.vimo.editor.editor
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
 import android.text.InputType
@@ -33,6 +34,7 @@ import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.ScrollEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import kotlin.math.max
 
 class VimCodeEditor @JvmOverloads constructor(
@@ -52,7 +54,7 @@ class VimCodeEditor @JvmOverloads constructor(
     private var loadingDocument = false
     private var contentChangedDuringDispatch = false
     private var lastMode: VimMode = VimMode.NORMAL
-    private var isDarkPalette: Boolean = true
+    private var currentTheme: VimoTheme = VimoThemes.CATPPUCCIN_MOCHA
     private var lastGutterOffsetY: Int = Int.MIN_VALUE
     private var lastGutterCursorLine: Int = Int.MIN_VALUE
     private var lastGutterRowCount: Int = Int.MIN_VALUE
@@ -158,16 +160,44 @@ class VimCodeEditor @JvmOverloads constructor(
     init {
         isLineNumberEnabled = false
         isScalable = false
+        isCursorAnimationEnabled = false
+        isStickyTextSelection = true
         applyTheme(VimoThemes.CATPPUCCIN_MOCHA)
         updateCursorStyle(VimMode.NORMAL)
 
         subscribeAlways(SelectionChangeEvent::class.java) { ev ->
-            if (!internalSync && ev.cause == SelectionChangeEvent.CAUSE_TAP) {
-                clearImeComposingState()
-                val pos = VimPos(ev.left.line, ev.left.column)
-                vimEngine.setCursorFromTouch(pos)
-                syncFromEngine(scrollToCursor = false)
+            if (internalSync) return@subscribeAlways
+            val isUserTouchCause = ev.cause == SelectionChangeEvent.CAUSE_TAP ||
+                ev.cause == SelectionChangeEvent.CAUSE_SELECTION_HANDLE ||
+                ev.cause == SelectionChangeEvent.CAUSE_LONG_PRESS ||
+                ev.cause == SelectionChangeEvent.CAUSE_MOUSE_INPUT
+            if (!isUserTouchCause) return@subscribeAlways
+
+            clearImeComposingState()
+            val curMode = vimEngine.state.mode
+            if (ev.isSelected) {
+                if (curMode == VimMode.INSERT) {
+                    imeSelStart = ev.left.index.coerceIn(0, text.length)
+                    imeSelEnd = ev.right.index.coerceIn(imeSelStart, text.length)
+                    vimEngine.setCursorFromTouch(VimPos(ev.right.line, ev.right.column))
+                } else {
+                    vimEngine.setVisualSelectionFromTouch(
+                        VimPos(ev.left.line, ev.left.column),
+                        VimPos(ev.right.line, ev.right.column)
+                    )
+                }
+            } else {
+                if (curMode == VimMode.VISUAL_CHAR || curMode == VimMode.VISUAL_LINE || curMode == VimMode.VISUAL_BLOCK) {
+                    vimEngine.onKey(VimKey.Special(SpecialKey.ESCAPE))
+                }
+                vimEngine.setCursorFromTouch(VimPos(ev.left.line, ev.left.column))
             }
+
+            // During handle dragging / long-press, avoid calling setSelection() back into Sora
+            // so we don't cancel or fight the active drag gesture; just sync overlays, gutter & UI.
+            val isHandleDrag = ev.cause == SelectionChangeEvent.CAUSE_SELECTION_HANDLE ||
+                ev.cause == SelectionChangeEvent.CAUSE_LONG_PRESS
+            syncFromEngine(scrollToCursor = false, updateSoraSelection = !isHandleDrag)
         }
 
         subscribeAlways(ScrollEvent::class.java) {
@@ -187,13 +217,15 @@ class VimCodeEditor @JvmOverloads constructor(
     }
 
     fun applyTheme(theme: VimoTheme) {
-        isDarkPalette = theme.isDark
+        currentTheme = theme
         blockCursorPaint.color = theme.cursorColor
         visualSelPaint.color = theme.visualSelColor
         searchMatchPaint.color = theme.searchMatchColor
         activeSearchPaint.color = theme.activeSearchColor
         composingUnderlinePaint.color = theme.accent
         composingUnderlinePaint.strokeWidth = resources.displayMetrics.density * 1.5f
+        colorScheme.setColor(EditorColorScheme.SELECTION_HANDLE, theme.accent)
+        updateCursorStyle(vimEngine.state.mode)
         invalidate()
     }
 
@@ -318,7 +350,7 @@ class VimCodeEditor @JvmOverloads constructor(
         return false
     }
 
-    private fun syncFromEngine(scrollToCursor: Boolean) {
+    private fun syncFromEngine(scrollToCursor: Boolean, updateSoraSelection: Boolean = true) {
         val st = vimEngine.state
         val safeLine = st.cursor.line.coerceIn(0, (text.lineCount - 1).coerceAtLeast(0))
         val safeCol = st.cursor.col.coerceIn(0, text.getColumnCount(safeLine))
@@ -326,11 +358,13 @@ class VimCodeEditor @JvmOverloads constructor(
         val scrollCmd = pendingScrollCommand
         pendingScrollCommand = null
 
-        internalSync = true
-        try {
-            setSelection(safeLine, safeCol, scrollToCursor && scrollCmd == null)
-        } finally {
-            internalSync = false
+        if (updateSoraSelection) {
+            internalSync = true
+            try {
+                setSelection(safeLine, safeCol, scrollToCursor && scrollCmd == null)
+            } finally {
+                internalSync = false
+            }
         }
 
         if (scrollCmd != null) {
@@ -362,11 +396,15 @@ class VimCodeEditor @JvmOverloads constructor(
 
     private fun updateCursorStyle(mode: VimMode) {
         val dp = resources.displayMetrics.density
-        val widthPx = when (mode) {
-            VimMode.INSERT -> 2.2f * dp
-            else -> 0f // We draw our own crisp block / underline cursor in onDraw
+        if (mode == VimMode.INSERT) {
+            setCursorWidth(2.2f * dp)
+            colorScheme.setColor(EditorColorScheme.SELECTION_INSERT, currentTheme.accent)
+        } else {
+            // Android Paint.setStrokeWidth(0f) still renders a 1px hairline; make SELECTION_INSERT
+            // transparent in non-Insert modes so only our crisp block/underline cursor renders.
+            setCursorWidth(0f)
+            colorScheme.setColor(EditorColorScheme.SELECTION_INSERT, Color.TRANSPARENT)
         }
-        setCursorWidth(widthPx)
     }
 
     private fun handleScrollCommand(kind: ScrollKind) {

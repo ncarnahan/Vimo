@@ -161,6 +161,19 @@ class VimEngine(
         lastJInsertTimeMs = -1L
     }
 
+    fun setVisualSelectionFromTouch(start: VimPos, endExclusive: VimPos) {
+        if (mode == VimMode.INSERT) return
+        val s = VimMotions.clampNormalPos(buffer, start)
+        val eLine = endExclusive.line.coerceIn(0, (buffer.lineCount - 1).coerceAtLeast(0))
+        val eCol = if (endExclusive.col > 0) endExclusive.col - 1 else 0
+        val e = VimMotions.clampNormalPos(buffer, VimPos(eLine, eCol))
+        mode = VimMode.VISUAL_CHAR
+        visualAnchor = s
+        cursor = e
+        desiredCol = cursor.col
+        clearPending()
+    }
+
     fun setRelativeNumbers(enabled: Boolean) {
         relativeNumbers = enabled
     }
