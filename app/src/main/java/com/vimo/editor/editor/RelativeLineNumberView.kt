@@ -7,6 +7,8 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import com.vimo.editor.ui.VimoTheme
+import com.vimo.editor.ui.VimoThemes
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -32,7 +34,7 @@ class RelativeLineNumberView @JvmOverloads constructor(
     var onLineTapped: ((lineIndex: Int) -> Unit)? = null
 
     init {
-        applyPalette(dark = true)
+        applyTheme(VimoThemes.CATPPUCCIN_MOCHA)
     }
 
     fun attachEditor(vimEditor: VimCodeEditor) {
@@ -46,19 +48,12 @@ class RelativeLineNumberView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun applyPalette(dark: Boolean) {
-        isDark = dark
-        if (dark) {
-            bgPaint.color = 0xFF181825.toInt()
-            dividerPaint.color = 0xFF313244.toInt()
-            normalTextPaint.color = 0xFF6C7086.toInt()
-            activeTextPaint.color = 0xFFCBA6F7.toInt()
-        } else {
-            bgPaint.color = 0xFFE6E9EF.toInt()
-            dividerPaint.color = 0xFFCCD0DA.toInt()
-            normalTextPaint.color = 0xFF8C8FA1.toInt()
-            activeTextPaint.color = 0xFF8839EF.toInt()
-        }
+    fun applyTheme(theme: VimoTheme) {
+        isDark = theme.isDark
+        bgPaint.color = theme.surface
+        dividerPaint.color = theme.border
+        normalTextPaint.color = theme.textMuted
+        activeTextPaint.color = theme.accent
         invalidate()
     }
 

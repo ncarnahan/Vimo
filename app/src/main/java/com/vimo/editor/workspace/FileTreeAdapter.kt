@@ -1,12 +1,16 @@
 package com.vimo.editor.workspace
 
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.vimo.editor.R
+import com.vimo.editor.ui.VimoTheme
+import com.vimo.editor.ui.VimoThemes
 
 class FileTreeAdapter(
     private val onClick: (FileTreeNode) -> Unit,
@@ -15,6 +19,12 @@ class FileTreeAdapter(
 
     private var nodes: List<FileTreeNode> = emptyList()
     private var activePath: String? = null
+    private var theme: VimoTheme = VimoThemes.CATPPUCCIN_MOCHA
+
+    fun applyTheme(newTheme: VimoTheme) {
+        theme = newTheme
+        notifyDataSetChanged()
+    }
 
     fun submit(newNodes: List<FileTreeNode>, activeFilePath: String?) {
         nodes = newNodes
@@ -43,7 +53,16 @@ class FileTreeAdapter(
         holder.label.text = prefix + node.file.name
         val isActive = !node.isDirectory && node.file.absolutePath == activePath
         holder.label.setTypeface(null, if (node.isDirectory || isActive) Typeface.BOLD else Typeface.NORMAL)
-        holder.itemView.isActivated = isActive
+        holder.label.setTextColor(if (isActive) theme.accent else theme.text)
+
+        if (isActive) {
+            holder.itemView.background = GradientDrawable().apply {
+                setColor(theme.surfaceElevated)
+                cornerRadius = 5f * dp
+            }
+        } else {
+            holder.itemView.setBackgroundColor(Color.TRANSPARENT)
+        }
 
         holder.itemView.setOnClickListener { onClick(node) }
         holder.itemView.setOnLongClickListener {

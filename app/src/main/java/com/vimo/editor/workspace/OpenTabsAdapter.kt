@@ -1,11 +1,14 @@
 package com.vimo.editor.workspace
 
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.vimo.editor.R
+import com.vimo.editor.ui.VimoTheme
+import com.vimo.editor.ui.VimoThemes
 
 class OpenTabsAdapter(
     private val onSelect: (OpenBuffer) -> Unit,
@@ -14,6 +17,12 @@ class OpenTabsAdapter(
 
     private var tabs: List<OpenBuffer> = emptyList()
     private var activePath: String? = null
+    private var theme: VimoTheme = VimoThemes.CATPPUCCIN_MOCHA
+
+    fun applyTheme(newTheme: VimoTheme) {
+        theme = newTheme
+        notifyDataSetChanged()
+    }
 
     fun submit(newTabs: List<OpenBuffer>, currentPath: String?) {
         tabs = newTabs
@@ -31,8 +40,16 @@ class OpenTabsAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val tab = tabs[position]
         val isActive = tab.path == activePath
+        val dp = holder.itemView.resources.displayMetrics.density
         holder.title.text = if (tab.dirty) "${tab.name} •" else tab.name
-        holder.itemView.isSelected = isActive
+        holder.title.setTextColor(if (isActive) theme.text else theme.textMuted)
+        holder.closeBtn.setTextColor(theme.textMuted)
+
+        val r = 6f * dp
+        holder.itemView.background = GradientDrawable().apply {
+            setColor(if (isActive) theme.surfaceElevated else theme.crust)
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
         holder.itemView.setOnClickListener { onSelect(tab) }
         holder.closeBtn.setOnClickListener { onClose(tab) }
     }

@@ -30,6 +30,8 @@ import com.vimo.editor.sync.SyncStateDb
 import com.vimo.editor.sync.WorkspaceSyncEngine
 import com.vimo.editor.ui.SettingsBottomSheet
 import com.vimo.editor.ui.SyncSettingsDialog
+import com.vimo.editor.ui.VimoTheme
+import com.vimo.editor.ui.VimoThemes
 import com.vimo.editor.workspace.FileTreeAdapter
 import com.vimo.editor.workspace.FileTreeNode
 import com.vimo.editor.workspace.GrepSearchDialog
@@ -166,6 +168,7 @@ class MainActivity : AppCompatActivity() {
 
         editor.onCtrlStickyConsumed = {
             binding.keyCtrl.isSelected = false
+            styleKeycap(binding.keyCtrl, VimoThemes.byId(prefs.themeId), selected = false)
         }
 
         editor.onExAction = { action ->
@@ -198,11 +201,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun activeTheme(): VimoTheme = VimoThemes.byId(prefs.themeId)
+
+    private fun styleKeycap(tv: TextView, theme: VimoTheme, selected: Boolean = false, textColorOverride: Int? = null) {
+        val dp = resources.displayMetrics.density
+        tv.background = GradientDrawable().apply {
+            setColor(if (selected) theme.accent else theme.surfaceElevated)
+            cornerRadius = 6f * dp
+        }
+        tv.setTextColor(textColorOverride ?: if (selected) theme.onAccent else theme.text)
+    }
+
     private fun applyVisualSettings() {
-        val dark = prefs.isDarkTheme
+        val theme = activeTheme()
         val editor = binding.editor
-        TextMateSetup.applyTheme(editor, dark)
-        editor.applyOverlayPalette(dark)
+        TextMateSetup.applyTheme(editor, theme)
+        editor.applyTheme(theme)
         editor.setTextSize(prefs.fontSizeSp)
         editor.setWordwrap(prefs.wordWrap)
         editor.vimEngine.tabStop = prefs.tabWidth
@@ -211,14 +225,55 @@ class MainActivity : AppCompatActivity() {
         editor.vimEngine.setRelativeNumbers(prefs.relativeLineNumbers)
         editor.vimEngine.setWordWrap(prefs.wordWrap)
 
-        binding.gutterView.applyPalette(dark)
+        binding.gutterView.applyTheme(theme)
         binding.gutterView.setRelativeMode(prefs.relativeLineNumbers)
         binding.gutterView.syncMetrics()
 
+        // Apply active VimoTheme palette to all app chrome
+        window.statusBarColor = theme.crust
+        window.navigationBarColor = theme.crust
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+            isAppearanceLightStatusBars = !theme.isDark
+            isAppearanceLightNavigationBars = !theme.isDark
         }
+
+        binding.drawerLayout.setBackgroundColor(theme.bg)
+        binding.topBar.setBackgroundColor(theme.crust)
+        binding.rvOpenTabs.setBackgroundColor(theme.crust)
+        binding.vimStatusBar.setBackgroundColor(theme.surface)
+        binding.extraKeysBar.setBackgroundColor(theme.crust)
+        binding.drawerPane.setBackgroundColor(theme.surface)
+
+        binding.tvWorkspaceTitle.setTextColor(theme.text)
+        binding.btnDrawer.setTextColor(theme.text)
+        binding.btnQuickOpen.setTextColor(theme.text)
+        binding.btnGrep.setTextColor(theme.text)
+        binding.btnSave.setTextColor(theme.green)
+        binding.btnSync.setTextColor(theme.accent)
+        binding.btnMenu.setTextColor(theme.text)
+
+        binding.tvVimStatus.setTextColor(theme.text)
+        binding.tvVimPending.setTextColor(theme.yellow)
+        binding.tvVimPos.setTextColor(theme.textMuted)
+
+        binding.tvDrawerWorkspace.setTextColor(theme.text)
+        binding.tvDrawerPath.setTextColor(theme.textMuted)
+        styleKeycap(binding.btnSwitchWorkspace, theme, textColorOverride = theme.accent)
+        styleKeycap(binding.btnNewFile, theme)
+        styleKeycap(binding.btnNewFolder, theme)
+        styleKeycap(binding.btnDrawerRefresh, theme)
+        styleKeycap(binding.btnGrantStorage, theme, textColorOverride = theme.yellow)
+
+        styleKeycap(binding.keyEsc, theme, textColorOverride = theme.peach)
+        styleKeycap(binding.keyCtrl, theme, selected = binding.editor.ctrlStickyArmed)
+        val scrollKeys = binding.extraKeysScrollContainer
+        for (i in 0 until scrollKeys.childCount) {
+            (scrollKeys.getChildAt(i) as? TextView)?.let { styleKeycap(it, theme) }
+        }
+
+        if (::openTabsAdapter.isInitialized) openTabsAdapter.applyTheme(theme)
+        if (::fileTreeAdapter.isInitialized) fileTreeAdapter.applyTheme(theme)
+        renderVimStatusBar(editor.vimState)
     }
 
     // ==================== TOP BAR & MENUS ====================
@@ -267,12 +322,15 @@ class MainActivity : AppCompatActivity() {
             prefs = prefs,
             hasAllFilesAccess = workspaceStore.hasAllFilesAccess(),
             onSettingsChanged = { applyVisualSettings() },
-            onThemeChanged = { isDark ->
-                prefs.isDarkTheme = isDark
-                reopenSettingsAfterRecreate = true
-                AppCompatDelegate.setDefaultNightMode(
-                    if (isDark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-                )
+            onThemeSelected = { theme, darkModeChanged ->
+                if (darkModeChanged) {
+                    reopenSettingsAfterRecreate = true
+                    AppCompatDelegate.setDefaultNightMode(
+                        if (theme.isDark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+                    )
+                } else {
+                    applyVisualSettings()
+                }
             },
             onAddLocalWorkspace = { promptAddLocalWorkspace() },
             onOpenCloudSync = { binding.btnSync.performClick() },
@@ -772,15 +830,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderVimStatusBar(st: VimUiState) {
         binding.tvVimMode.text = st.mode.displayName
+        val theme = activeTheme()
         val pillColor = when (st.mode) {
-            VimMode.NORMAL -> ContextCompat.getColor(this, R.color.vimo_accent)
-            VimMode.INSERT -> ContextCompat.getColor(this, R.color.vimo_green)
-            VimMode.VISUAL_CHAR, VimMode.VISUAL_LINE, VimMode.VISUAL_BLOCK -> ContextCompat.getColor(this, R.color.vimo_mauve)
-            VimMode.REPLACE -> ContextCompat.getColor(this, R.color.vimo_red)
-            VimMode.COMMAND, VimMode.SEARCH_FORWARD, VimMode.SEARCH_BACKWARD -> ContextCompat.getColor(this, R.color.vimo_peach)
+            VimMode.NORMAL -> theme.accent
+            VimMode.INSERT -> theme.green
+            VimMode.VISUAL_CHAR, VimMode.VISUAL_LINE, VimMode.VISUAL_BLOCK -> theme.mauve
+            VimMode.REPLACE -> theme.red
+            VimMode.COMMAND, VimMode.SEARCH_FORWARD, VimMode.SEARCH_BACKWARD -> theme.peach
         }
         (binding.tvVimMode.background.mutate() as? GradientDrawable)?.setColor(pillColor)
-        binding.tvVimMode.setTextColor(ContextCompat.getColor(this, R.color.vimo_on_accent))
+        binding.tvVimMode.setTextColor(theme.onAccent)
 
         val recPrefix = st.recordingMacro?.let { "recording @$it  " }.orEmpty()
         val statusText = when {
@@ -810,6 +869,7 @@ class MainActivity : AppCompatActivity() {
             val armed = !binding.editor.ctrlStickyArmed
             binding.editor.ctrlStickyArmed = armed
             binding.keyCtrl.isSelected = armed
+            styleKeycap(binding.keyCtrl, activeTheme(), selected = armed)
         }
 
         val keys: List<Pair<String, () -> Unit>> = listOf(
@@ -839,7 +899,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         val dp = resources.displayMetrics.density
-        val keyTextColor = ContextCompat.getColor(this, R.color.vimo_text)
+        val theme = activeTheme()
         val container = binding.extraKeysScrollContainer
         container.removeAllViews()
         for ((label, action) in keys) {
@@ -847,8 +907,7 @@ class MainActivity : AppCompatActivity() {
                 text = label
                 textSize = 12f
                 gravity = Gravity.CENTER
-                setTextColor(keyTextColor)
-                setBackgroundResource(R.drawable.bg_extra_key)
+                styleKeycap(this, theme)
                 typeface = Typeface.MONOSPACE
                 val lp = LinearLayout.LayoutParams((38 * dp).toInt(), (32 * dp).toInt()).apply {
                     marginEnd = (4 * dp).toInt()

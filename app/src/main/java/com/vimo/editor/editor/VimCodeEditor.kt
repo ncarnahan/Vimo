@@ -11,6 +11,8 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import com.vimo.editor.ui.VimoTheme
+import com.vimo.editor.ui.VimoThemes
 import com.vimo.vimcore.ExCommandAction
 import com.vimo.vimcore.ScrollKind
 import com.vimo.vimcore.SpecialKey
@@ -137,7 +139,7 @@ class VimCodeEditor @JvmOverloads constructor(
     init {
         isLineNumberEnabled = false
         isScalable = false
-        applyOverlayPalette(dark = true)
+        applyTheme(VimoThemes.CATPPUCCIN_MOCHA)
         updateCursorStyle(VimMode.NORMAL)
 
         subscribeAlways(SelectionChangeEvent::class.java) { ev ->
@@ -164,19 +166,12 @@ class VimCodeEditor @JvmOverloads constructor(
         }
     }
 
-    fun applyOverlayPalette(dark: Boolean) {
-        isDarkPalette = dark
-        if (dark) {
-            blockCursorPaint.color = 0xAA89B4FA.toInt()
-            visualSelPaint.color = 0x66CBA6F7.toInt()
-            searchMatchPaint.color = 0x55F9E2AF.toInt()
-            activeSearchPaint.color = 0x99FAB387.toInt()
-        } else {
-            blockCursorPaint.color = 0xAA1E66F5.toInt()
-            visualSelPaint.color = 0x558839EF.toInt()
-            searchMatchPaint.color = 0x66DF8E1D.toInt()
-            activeSearchPaint.color = 0x99FE640B.toInt()
-        }
+    fun applyTheme(theme: VimoTheme) {
+        isDarkPalette = theme.isDark
+        blockCursorPaint.color = theme.cursorColor
+        visualSelPaint.color = theme.visualSelColor
+        searchMatchPaint.color = theme.searchMatchColor
+        activeSearchPaint.color = theme.activeSearchColor
         invalidate()
     }
 

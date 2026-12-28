@@ -7,9 +7,24 @@ class AppPrefs(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("vimo_prefs", Context.MODE_PRIVATE)
 
+    var themeId: String
+        get() {
+            val saved = prefs.getString("theme_id", null)
+            if (!saved.isNullOrBlank()) return saved
+            return if (prefs.getBoolean("dark_theme", true)) "catppuccin_mocha" else "catppuccin_latte"
+        }
+        set(value) {
+            prefs.edit()
+                .putString("theme_id", value)
+                .putBoolean("dark_theme", com.vimo.editor.ui.VimoThemes.byId(value).isDark)
+                .apply()
+        }
+
     var isDarkTheme: Boolean
-        get() = prefs.getBoolean("dark_theme", true)
-        set(value) = prefs.edit().putBoolean("dark_theme", value).apply()
+        get() = com.vimo.editor.ui.VimoThemes.byId(themeId).isDark
+        set(value) {
+            themeId = if (value) "catppuccin_mocha" else "catppuccin_latte"
+        }
 
     var fontSizeSp: Float
         get() = prefs.getFloat("font_size_sp", 14f)

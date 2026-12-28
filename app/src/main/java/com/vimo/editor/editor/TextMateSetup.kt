@@ -1,6 +1,8 @@
 package com.vimo.editor.editor
 
 import android.content.Context
+import com.vimo.editor.ui.VimoTheme
+import com.vimo.editor.ui.VimoThemes
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.Language
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme
@@ -50,9 +52,10 @@ object TextMateSetup {
         FileProviderRegistry.getInstance().addFileProvider(AssetsFileResolver(assets))
 
         val themeRegistry = ThemeRegistry.getInstance()
-        loadThemeAsset(themeRegistry, assets, "textmate/themes/catppuccin_mocha.json", THEME_DARK, isDark = true)
-        loadThemeAsset(themeRegistry, assets, "textmate/themes/catppuccin_latte.json", THEME_LIGHT, isDark = false)
-        themeRegistry.setTheme(THEME_DARK)
+        for (theme in VimoThemes.all) {
+            loadThemeAsset(themeRegistry, assets, theme.assetPath, theme.id, isDark = theme.isDark)
+        }
+        themeRegistry.setTheme(VimoThemes.CATPPUCCIN_MOCHA.id)
 
         val grammarRegistry = GrammarRegistry.getInstance()
         for (spec in grammars) {
@@ -84,10 +87,9 @@ object TextMateSetup {
         }
     }
 
-    fun applyTheme(editor: CodeEditor, dark: Boolean) {
-        val themeName = if (dark) THEME_DARK else THEME_LIGHT
+    fun applyTheme(editor: CodeEditor, theme: VimoTheme) {
         val themeRegistry = ThemeRegistry.getInstance()
-        themeRegistry.setTheme(themeName)
+        themeRegistry.setTheme(theme.id)
         runCatching {
             editor.colorScheme = TextMateColorScheme.create(themeRegistry)
         }

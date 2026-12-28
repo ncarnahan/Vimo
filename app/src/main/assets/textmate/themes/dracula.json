@@ -1,0 +1,32 @@
+{
+  "name": "Dracula",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#282A36",
+    "editor.foreground": "#F8F8F2",
+    "editor.lineHighlightBackground": "#343746",
+    "editor.selectionBackground": "#44475A",
+    "editorCursor.foreground": "#F8F8F2",
+    "editorLineNumber.foreground": "#6272A4",
+    "editorLineNumber.activeForeground": "#BD93F9",
+    "editorIndentGuide.background": "#3B3E4F"
+  },
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#6272A4", "fontStyle": "italic" } },
+    { "scope": ["keyword", "storage.type", "storage.modifier"], "settings": { "foreground": "#FF79C6" } },
+    { "scope": ["string", "punctuation.definition.string"], "settings": { "foreground": "#F1FA8C" } },
+    { "scope": ["constant.numeric", "constant.language", "constant.character.escape"], "settings": { "foreground": "#BD93F9" } },
+    { "scope": ["entity.name.function", "support.function"], "settings": { "foreground": "#50FA7B" } },
+    { "scope": ["entity.name.type", "entity.name.class", "support.type", "support.class"], "settings": { "foreground": "#8BE9FD" } },
+    { "scope": ["entity.name.tag", "support.type.property-name"], "settings": { "foreground": "#FF79C6" } },
+    { "scope": ["entity.other.attribute-name"], "settings": { "foreground": "#50FA7B" } },
+    { "scope": ["markup.heading", "entity.name.section"], "settings": { "foreground": "#BD93F9", "fontStyle": "bold" } },
+    { "scope": ["markup.bold"], "settings": { "foreground": "#FFB86C", "fontStyle": "bold" } },
+    { "scope": ["markup.italic"], "settings": { "foreground": "#FF79C6", "fontStyle": "italic" } },
+    { "scope": ["markup.inline.raw", "markup.fenced_code"], "settings": { "foreground": "#50FA7B" } },
+    { "scope": ["markup.underline.link", "string.other.link"], "settings": { "foreground": "#8BE9FD" } },
+    { "scope": ["markup.quote"], "settings": { "foreground": "#F1FA8C", "fontStyle": "italic" } },
+    { "scope": ["markup.list"], "settings": { "foreground": "#FFB86C" } },
+    { "scope": ["keyword.operator"], "settings": { "foreground": "#FF79C6" } }
+  ]
+}
