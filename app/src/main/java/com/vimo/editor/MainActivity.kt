@@ -186,6 +186,7 @@ class MainActivity : AppCompatActivity() {
                 is ExCommandAction.PrevBuffer -> cycleBuffer(delta = -1)
                 is ExCommandAction.CloseBuffer -> closeActiveBuffer(force = action.force)
                 is ExCommandAction.ListBuffers -> showOpenBuffersDialog()
+                is ExCommandAction.QuickOpen -> openQuickOpenDialog()
                 is ExCommandAction.SetOption -> {
                     when (action.name) {
                         "relativenumber" -> {
@@ -284,9 +285,14 @@ class MainActivity : AppCompatActivity() {
         TooltipCompat.setTooltipText(view, text)
     }
 
+    private fun openQuickOpenDialog() {
+        val files = workspaceStore.listAllFiles(activeWorkspace.rootDir)
+        QuickOpenDialog.show(this, files) { file -> openFile(file) }
+    }
+
     private fun setupTopBar() {
         attachTooltip(binding.btnDrawer, "Open file tree & workspaces")
-        attachTooltip(binding.btnQuickOpen, "Quick open file (fuzzy finder)")
+        attachTooltip(binding.btnQuickOpen, "Quick open file (Ctrl+P)")
         attachTooltip(binding.btnGrep, "Search text across workspace (grep)")
         attachTooltip(binding.btnSave, "Save current file (:w)")
         attachTooltip(binding.btnSync, "Cloud sync & Dropbox settings")
@@ -296,8 +302,7 @@ class MainActivity : AppCompatActivity() {
             binding.drawerLayout.openDrawer(GravityCompat.START)
         }
         binding.btnQuickOpen.setOnClickListener {
-            val files = workspaceStore.listAllFiles(activeWorkspace.rootDir)
-            QuickOpenDialog.show(this, files) { file -> openFile(file) }
+            openQuickOpenDialog()
         }
         binding.btnGrep.setOnClickListener {
             GrepSearchDialog.show(this, lifecycleScope, workspaceStore, activeWorkspace.rootDir) { match ->

@@ -3,7 +3,9 @@ package com.vimo.editor.workspace
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ListView
@@ -47,6 +49,29 @@ object QuickOpenDialog {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+
+        fun openFirstMatch(): Boolean {
+            val first = filtered.firstOrNull()?.first ?: return false
+            dialog.dismiss()
+            onFileSelected(first)
+            return true
+        }
+
+        input.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_GO ||
+                actionId == EditorInfo.IME_ACTION_SEARCH ||
+                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            ) {
+                openFirstMatch()
+            } else false
+        }
+
+        input.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN) {
+                openFirstMatch()
+            } else false
+        }
 
         listView.setOnItemClickListener { _, _, position, _ ->
             filtered.getOrNull(position)?.first?.let { f ->

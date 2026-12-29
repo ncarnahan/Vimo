@@ -644,6 +644,10 @@ class VimEngine(
                     clearPending()
                     stepJumpList(totalCount)
                 }
+                'p' -> {
+                    clearPending()
+                    host.onExAction(ExCommandAction.QuickOpen)
+                }
                 'd' -> {
                     val half = (host.getViewportLineCount() / 2).coerceAtLeast(1) * totalCount
                     applyMotionOrOperator(VimMotions.moveDown(buffer, cursor, half, desiredCol), key)
@@ -1690,6 +1694,9 @@ class VimEngine(
                             mode = VimMode.NORMAL
                             clearPending()
                         }
+                        'p' -> {
+                            host.onExAction(ExCommandAction.QuickOpen)
+                        }
                         'w' -> deleteWordBeforeCursorInInsert()
                         'u' -> {
                             val from = VimPos(cursor.line, 0)
@@ -2021,6 +2028,10 @@ class VimEngine(
                     val c = effectiveCount()
                     clearPending()
                     executeVisualIncrement(delta = -c, sequential = false)
+                }
+                'p' -> {
+                    clearPending()
+                    host.onExAction(ExCommandAction.QuickOpen)
                 }
                 'd' -> {
                     val half = (host.getViewportLineCount() / 2).coerceAtLeast(1) * effectiveCount()

@@ -533,4 +533,22 @@ class VimEngineTest {
         type(engine, "<Esc>u")
         assertEquals("hello ", buf.getText())
     }
+
+    @Test
+    fun ctrlPOpensQuickOpenInNormalAndInsertButKeepsCommandHistory() {
+        val host = FakeHost()
+        val buf = InMemoryVimBuffer("hello")
+        val engine = VimEngine(buf, host)
+
+        type(engine, "<C-p>")
+        assertEquals(1, host.actions.count { it == ExCommandAction.QuickOpen })
+
+        type(engine, "i<C-p><Esc>")
+        assertEquals(2, host.actions.count { it == ExCommandAction.QuickOpen })
+
+        // In Command mode, Ctrl-p still recalls history instead of firing QuickOpen
+        type(engine, ":w<CR>:<C-p>")
+        assertEquals("w", engine.state.commandText)
+        assertEquals(2, host.actions.count { it == ExCommandAction.QuickOpen })
+    }
 }

@@ -72,6 +72,7 @@ sealed interface ExCommandAction {
     data object PrevBuffer : ExCommandAction
     data class CloseBuffer(val force: Boolean = false) : ExCommandAction
     data object ListBuffers : ExCommandAction
+    data object QuickOpen : ExCommandAction
     data class SetOption(val name: String, val boolValue: Boolean) : ExCommandAction
     data class ScrollCommand(val kind: ScrollKind) : ExCommandAction
 }
