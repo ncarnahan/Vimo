@@ -10,6 +10,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.TooltipCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -256,7 +257,20 @@ object SettingsBottomSheet {
             if (sliderJk.value != snapped) sliderJk.value = snapped
         }
 
-        // Initial values
+        // Initial values & tooltips
+        TooltipCompat.setTooltipText(btnFontDec, "Decrease font size")
+        TooltipCompat.setTooltipText(btnFontInc, "Increase font size")
+        TooltipCompat.setTooltipText(btnTab2, "2 spaces per tab")
+        TooltipCompat.setTooltipText(btnTab4, "4 spaces per tab")
+        TooltipCompat.setTooltipText(btnTab8, "8 spaces per tab")
+        TooltipCompat.setTooltipText(btnSize1, "Skip cloud files larger than 1 MB")
+        TooltipCompat.setTooltipText(btnSize5, "Skip cloud files larger than 5 MB")
+        TooltipCompat.setTooltipText(btnSize10, "Skip cloud files larger than 10 MB")
+        TooltipCompat.setTooltipText(btnSizeAll, "Sync files of any size")
+        TooltipCompat.setTooltipText(btnAddLocal, "Add an existing /sdcard folder as a workspace")
+        TooltipCompat.setTooltipText(btnSync, "Configure Dropbox OAuth & link cloud folders")
+        TooltipCompat.setTooltipText(btnManageWs, "Unlink workspaces or clean up local mirrors")
+
         updateFontUi(prefs.fontSizeSp)
         swRnu.isChecked = prefs.relativeLineNumbers
         swWrap.isChecked = prefs.wordWrap

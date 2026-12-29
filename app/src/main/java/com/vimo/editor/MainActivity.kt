@@ -16,6 +16,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -278,7 +279,19 @@ class MainActivity : AppCompatActivity() {
 
     // ==================== TOP BAR & MENUS ====================
 
+    private fun attachTooltip(view: View, text: String) {
+        view.contentDescription = text
+        TooltipCompat.setTooltipText(view, text)
+    }
+
     private fun setupTopBar() {
+        attachTooltip(binding.btnDrawer, "Open file tree & workspaces")
+        attachTooltip(binding.btnQuickOpen, "Quick open file (fuzzy finder)")
+        attachTooltip(binding.btnGrep, "Search text across workspace (grep)")
+        attachTooltip(binding.btnSave, "Save current file (:w)")
+        attachTooltip(binding.btnSync, "Cloud sync & Dropbox settings")
+        attachTooltip(binding.btnMenu, "Editor settings & themes")
+
         binding.btnDrawer.setOnClickListener {
             binding.drawerLayout.openDrawer(GravityCompat.START)
         }
@@ -357,6 +370,11 @@ class MainActivity : AppCompatActivity() {
         )
         binding.rvFileTree.layoutManager = LinearLayoutManager(this)
         binding.rvFileTree.adapter = fileTreeAdapter
+
+        attachTooltip(binding.btnSwitchWorkspace, "Switch, add, or clean up workspaces")
+        attachTooltip(binding.btnNewFile, "Create new file in workspace")
+        attachTooltip(binding.btnNewFolder, "Create new folder in workspace")
+        attachTooltip(binding.btnDrawerRefresh, "Refresh file tree & sync")
 
         binding.btnSwitchWorkspace.setOnClickListener { showWorkspaceSwitcher() }
         binding.btnNewFile.setOnClickListener { promptCreateEntry(activeWorkspace.rootDir, isFolder = false) }
@@ -862,6 +880,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupExtraKeysBar() {
+        attachTooltip(binding.keyEsc, "Escape — return to Normal mode")
+        attachTooltip(binding.keyCtrl, "Sticky Ctrl — tap before next key (e.g. Ctrl + d)")
+
         binding.keyEsc.setOnClickListener {
             binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.ESCAPE))
         }
@@ -872,40 +893,42 @@ class MainActivity : AppCompatActivity() {
             styleKeycap(binding.keyCtrl, activeTheme(), selected = armed)
         }
 
-        val keys: List<Pair<String, () -> Unit>> = listOf(
-            "TAB" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.TAB)) },
-            ":" to { binding.editor.dispatchVimKey(VimKey.CharKey(':')) },
-            "/" to { binding.editor.dispatchVimKey(VimKey.CharKey('/')) },
-            "←" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.LEFT)) },
-            "↓" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.DOWN)) },
-            "↑" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.UP)) },
-            "→" to { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.RIGHT)) },
-            "C-v" to { binding.editor.dispatchVimKey(VimKey.CharKey('v', ctrl = true)) },
-            "C-r" to { binding.editor.dispatchVimKey(VimKey.CharKey('r', ctrl = true)) },
-            "-" to { binding.editor.dispatchVimKey(VimKey.CharKey('-')) },
-            "_" to { binding.editor.dispatchVimKey(VimKey.CharKey('_')) },
-            "|" to { binding.editor.dispatchVimKey(VimKey.CharKey('|')) },
-            "{" to { binding.editor.dispatchVimKey(VimKey.CharKey('{')) },
-            "}" to { binding.editor.dispatchVimKey(VimKey.CharKey('}')) },
-            "(" to { binding.editor.dispatchVimKey(VimKey.CharKey('(')) },
-            ")" to { binding.editor.dispatchVimKey(VimKey.CharKey(')')) },
-            "\"" to { binding.editor.dispatchVimKey(VimKey.CharKey('"')) },
-            "+" to { binding.editor.dispatchVimKey(VimKey.CharKey('+')) },
-            "'" to { binding.editor.dispatchVimKey(VimKey.CharKey('\'')) },
-            "$" to { binding.editor.dispatchVimKey(VimKey.CharKey('$')) },
-            "^" to { binding.editor.dispatchVimKey(VimKey.CharKey('^')) },
-            "%" to { binding.editor.dispatchVimKey(VimKey.CharKey('%')) },
-            "*" to { binding.editor.dispatchVimKey(VimKey.CharKey('*')) },
-            "~" to { binding.editor.dispatchVimKey(VimKey.CharKey('~')) }
+        data class ExtraKeySpec(val label: String, val tooltip: String, val action: () -> Unit)
+
+        val keys = listOf(
+            ExtraKeySpec("TAB", "Insert Tab / indent") { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.TAB)) },
+            ExtraKeySpec(":", "Ex command line (:w, :q, :s, :sort)") { binding.editor.dispatchVimKey(VimKey.CharKey(':')) },
+            ExtraKeySpec("/", "Search forward") { binding.editor.dispatchVimKey(VimKey.CharKey('/')) },
+            ExtraKeySpec("←", "Move cursor left") { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.LEFT)) },
+            ExtraKeySpec("↓", "Move cursor down / next history") { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.DOWN)) },
+            ExtraKeySpec("↑", "Move cursor up / previous history") { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.UP)) },
+            ExtraKeySpec("→", "Move cursor right") { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.RIGHT)) },
+            ExtraKeySpec("C-v", "Visual Block mode (Ctrl-v)") { binding.editor.dispatchVimKey(VimKey.CharKey('v', ctrl = true)) },
+            ExtraKeySpec("C-r", "Redo (Normal) / Paste register (Insert)") { binding.editor.dispatchVimKey(VimKey.CharKey('r', ctrl = true)) },
+            ExtraKeySpec("-", "Minus / previous line non-blank") { binding.editor.dispatchVimKey(VimKey.CharKey('-')) },
+            ExtraKeySpec("_", "Underscore / current line non-blank") { binding.editor.dispatchVimKey(VimKey.CharKey('_')) },
+            ExtraKeySpec("|", "Pipe character") { binding.editor.dispatchVimKey(VimKey.CharKey('|')) },
+            ExtraKeySpec("{", "Previous paragraph / open brace") { binding.editor.dispatchVimKey(VimKey.CharKey('{')) },
+            ExtraKeySpec("}", "Next paragraph / close brace") { binding.editor.dispatchVimKey(VimKey.CharKey('}')) },
+            ExtraKeySpec("(", "Previous sentence / open paren") { binding.editor.dispatchVimKey(VimKey.CharKey('(')) },
+            ExtraKeySpec(")", "Next sentence / close paren") { binding.editor.dispatchVimKey(VimKey.CharKey(')')) },
+            ExtraKeySpec("\"", "Select register (e.g. \"a, \"+, \"_)") { binding.editor.dispatchVimKey(VimKey.CharKey('"')) },
+            ExtraKeySpec("+", "System clipboard register (use after \")") { binding.editor.dispatchVimKey(VimKey.CharKey('+')) },
+            ExtraKeySpec("'", "Jump to mark line (e.g. 'a, '')") { binding.editor.dispatchVimKey(VimKey.CharKey('\'')) },
+            ExtraKeySpec("$", "End of line") { binding.editor.dispatchVimKey(VimKey.CharKey('$')) },
+            ExtraKeySpec("^", "First non-blank character on line") { binding.editor.dispatchVimKey(VimKey.CharKey('^')) },
+            ExtraKeySpec("%", "Jump to matching bracket") { binding.editor.dispatchVimKey(VimKey.CharKey('%')) },
+            ExtraKeySpec("*", "Search word under cursor") { binding.editor.dispatchVimKey(VimKey.CharKey('*')) },
+            ExtraKeySpec("~", "Toggle character case") { binding.editor.dispatchVimKey(VimKey.CharKey('~')) }
         )
 
         val dp = resources.displayMetrics.density
         val theme = activeTheme()
         val container = binding.extraKeysScrollContainer
         container.removeAllViews()
-        for ((label, action) in keys) {
+        for (spec in keys) {
             val btn = TextView(this).apply {
-                text = label
+                text = spec.label
                 textSize = 12f
                 gravity = Gravity.CENTER
                 styleKeycap(this, theme)
@@ -914,8 +937,9 @@ class MainActivity : AppCompatActivity() {
                     marginEnd = (4 * dp).toInt()
                 }
                 layoutParams = lp
-                setOnClickListener { action() }
+                setOnClickListener { spec.action() }
             }
+            attachTooltip(btn, spec.tooltip)
             container.addView(btn)
         }
     }

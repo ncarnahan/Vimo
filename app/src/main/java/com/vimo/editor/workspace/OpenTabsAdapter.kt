@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.appcompat.widget.TooltipCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.vimo.editor.R
 import com.vimo.editor.ui.VimoTheme
@@ -52,6 +53,8 @@ class OpenTabsAdapter(
         }
         holder.itemView.setOnClickListener { onSelect(tab) }
         holder.closeBtn.setOnClickListener { onClose(tab) }
+        holder.closeBtn.contentDescription = "Close ${tab.name}"
+        TooltipCompat.setTooltipText(holder.closeBtn, "Close tab")
     }
 
     class VH(view: View) : RecyclerView.ViewHolder(view) {
