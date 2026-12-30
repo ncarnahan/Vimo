@@ -551,4 +551,29 @@ class VimEngineTest {
         assertEquals("w", engine.state.commandText)
         assertEquals(2, host.actions.count { it == ExCommandAction.QuickOpen })
     }
+
+    @Test
+    fun ctrlTabAndCtrlShiftTabSwitchBuffers() {
+        val host = FakeHost()
+        val buf = InMemoryVimBuffer("hello")
+        val engine = VimEngine(buf, host)
+
+        engine.onKey(VimKey.Special(SpecialKey.TAB, ctrl = true, shift = false))
+        engine.onKey(VimKey.Special(SpecialKey.TAB, ctrl = true, shift = true))
+
+        // Also works in Insert mode
+        type(engine, "i")
+        engine.onKey(VimKey.Special(SpecialKey.TAB, ctrl = true, shift = false))
+        engine.onKey(VimKey.Special(SpecialKey.TAB, ctrl = true, shift = true))
+
+        assertEquals(
+            listOf(
+                ExCommandAction.NextBuffer,
+                ExCommandAction.PrevBuffer,
+                ExCommandAction.NextBuffer,
+                ExCommandAction.PrevBuffer
+            ),
+            host.actions
+        )
+    }
 }

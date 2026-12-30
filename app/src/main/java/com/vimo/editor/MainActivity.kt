@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -21,7 +22,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vimo.editor.databinding.ActivityMainBinding
 import com.vimo.editor.editor.TextMateSetup
@@ -133,6 +136,17 @@ class MainActivity : AppCompatActivity() {
         if (::activeWorkspace.isInitialized && activeWorkspace.isCloudSynced && dropboxProvider.isAuthenticated()) {
             triggerSync(debounced = false)
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Intercept hardware Ctrl+Tab / Ctrl+Shift+Tab before Android's focus-traversal consumes Tab
+        if (event.keyCode == KeyEvent.KEYCODE_TAB && event.isCtrlPressed) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                cycleBuffer(if (event.isShiftPressed) -1 else 1)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     // ==================== EDITOR SETUP ====================
@@ -398,6 +412,45 @@ class MainActivity : AppCompatActivity() {
         )
         binding.rvOpenTabs.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.rvOpenTabs.adapter = openTabsAdapter
+
+        val dragCallback = object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+            0
+        ) {
+            override fun isLongPressDragEnabled(): Boolean = true
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = viewHolder.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
+                if (from !in openBuffers.indices || to !in openBuffers.indices) return false
+                val moved = openBuffers.removeAt(from)
+                openBuffers.add(to, moved)
+                openTabsAdapter.moveTab(from, to)
+                return true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+            override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(viewHolder, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                    viewHolder.itemView.animate().scaleX(1.06f).scaleY(1.06f).alpha(0.9f).setDuration(100).start()
+                    viewHolder.itemView.elevation = 8f * resources.displayMetrics.density
+                }
+            }
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+                viewHolder.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(100).start()
+                viewHolder.itemView.elevation = 0f
+            }
+        }
+        ItemTouchHelper(dragCallback).attachToRecyclerView(binding.rvOpenTabs)
     }
 
     private fun loadInitialWorkspace() {
@@ -792,6 +845,7 @@ class MainActivity : AppCompatActivity() {
         val idx = openBuffers.indexOfFirst { it.path == activeBuffer?.path }.coerceAtLeast(0)
         val nextIdx = (idx + delta).mod(openBuffers.size)
         activateBuffer(openBuffers[nextIdx])
+        binding.rvOpenTabs.scrollToPosition(nextIdx)
     }
 
     private fun showOpenBuffersDialog() {
@@ -901,7 +955,15 @@ class MainActivity : AppCompatActivity() {
         data class ExtraKeySpec(val label: String, val tooltip: String, val action: () -> Unit)
 
         val keys = listOf(
-            ExtraKeySpec("TAB", "Insert Tab / indent") { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.TAB)) },
+            ExtraKeySpec("TAB", "Insert Tab / indent (Ctrl+Tab switches tab)") {
+                val ctrl = binding.editor.ctrlStickyArmed
+                if (ctrl) {
+                    binding.editor.ctrlStickyArmed = false
+                    binding.keyCtrl.isSelected = false
+                    styleKeycap(binding.keyCtrl, activeTheme(), selected = false)
+                }
+                binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.TAB, ctrl = ctrl))
+            },
             ExtraKeySpec(":", "Ex command line (:w, :q, :s, :sort)") { binding.editor.dispatchVimKey(VimKey.CharKey(':')) },
             ExtraKeySpec("/", "Search forward") { binding.editor.dispatchVimKey(VimKey.CharKey('/')) },
             ExtraKeySpec("←", "Move cursor left") { binding.editor.dispatchVimKey(VimKey.Special(SpecialKey.LEFT)) },

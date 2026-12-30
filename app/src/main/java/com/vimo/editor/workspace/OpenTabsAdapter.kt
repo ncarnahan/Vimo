@@ -16,7 +16,7 @@ class OpenTabsAdapter(
     private val onClose: (OpenBuffer) -> Unit
 ) : RecyclerView.Adapter<OpenTabsAdapter.VH>() {
 
-    private var tabs: List<OpenBuffer> = emptyList()
+    private val tabs: MutableList<OpenBuffer> = mutableListOf()
     private var activePath: String? = null
     private var theme: VimoTheme = VimoThemes.CATPPUCCIN_MOCHA
 
@@ -26,9 +26,17 @@ class OpenTabsAdapter(
     }
 
     fun submit(newTabs: List<OpenBuffer>, currentPath: String?) {
-        tabs = newTabs
+        tabs.clear()
+        tabs.addAll(newTabs)
         activePath = currentPath
         notifyDataSetChanged()
+    }
+
+    fun moveTab(fromPosition: Int, toPosition: Int) {
+        if (fromPosition !in tabs.indices || toPosition !in tabs.indices || fromPosition == toPosition) return
+        val item = tabs.removeAt(fromPosition)
+        tabs.add(toPosition, item)
+        notifyItemMoved(fromPosition, toPosition)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

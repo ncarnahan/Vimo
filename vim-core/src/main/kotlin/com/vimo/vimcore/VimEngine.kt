@@ -186,6 +186,12 @@ class VimEngine(
         statusMessage = ""
         statusIsError = false
 
+        // Ctrl+Tab / Ctrl+Shift+Tab switch open buffers/tabs across Normal, Insert & Visual modes
+        if (key is VimKey.Special && key.key == SpecialKey.TAB && key.ctrl) {
+            host.onExAction(if (key.shift) ExCommandAction.PrevBuffer else ExCommandAction.NextBuffer)
+            return state
+        }
+
         // Stop macro recording if 'q' is pressed cleanly in Normal mode
         if (recordingMacroReg != null &&
             mode == VimMode.NORMAL &&
